@@ -18,7 +18,7 @@ curl --fail -H "Authorization: Bearer $HOT_TO_COLD_ADMIN_TOKEN" \
   -d '{"bucket":"waggle"}' http://127.0.0.1:10001/v1/status
 ```
 
-Alert on archival lag, pending/old late receipts, jobs with errors, permits or read grants that do not drain, queued deletions, and local disk capacity. The SQLite `jobs.payload` retains the last stage/error; `permits` and `readers` identify blocked owners. Restrict access to this private state.
+Alert on archival lag, pending/old late receipts, jobs with errors, permits or read grants that do not drain, queued deletions, and local disk capacity. `catalog_inventory_bytes` is what the current Iceberg snapshot believes is published, not billed Pelican storage; a whole-prefix listing is normally larger by Iceberg metadata and any leftover files. Compare Pelican `…/data/` to the catalog total when auditing orphans. Inventory is observational and must not gate archival. See [metrics](metrics.md) for series and the catalog-versus-Pelican comparison. The SQLite `jobs.payload` retains the last stage/error; `permits` and `readers` identify blocked owners. Restrict access to this private state.
 
 ## Reader leases
 

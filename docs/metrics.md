@@ -76,7 +76,15 @@ Standard `go_*` collectors expose runtime information. Standard `process_*` coll
 
 Metrics work when `--profile-steps` is off. JSON profiles retain detailed per-job CPU/substep/comparison evidence; they are not read during a scrape.
 
-State-directory inventory walks `--state` every `HOT_TO_COLD_STATE_INVENTORY_INTERVAL` (default `15m`, 30s timeout) even in coordinate-only mode. Catalog inventory reads the current Iceberg snapshot every `HOT_TO_COLD_CATALOG_INVENTORY_INTERVAL` (default `30m`, 2m timeout) when the catalog is open. It prefers snapshot summary `total-files-size` / `total-data-files`, otherwise sums `FileSizeBytes` on live data-file entries. It does not HEAD or GET data files, and it does not include historical snapshots, metadata-object bytes, or orphan remote objects. A missing table leaves the catalog gauges at zero and does not advance last-success. Unexpected failures increment the matching `_errors_total` series and keep the last successful values. A Pelican lakehouse prefix walk is a manual orphan/metadata audit, not a published metric.
+State-directory inventory walks `--state` every `HOT_TO_COLD_STATE_INVENTORY_INTERVAL` (default `15m`, 30s timeout) even in coordinate-only mode. Catalog inventory reads the current Iceberg snapshot every `HOT_TO_COLD_CATALOG_INVENTORY_INTERVAL` (default `30m`, 2m timeout) when the catalog is open. It prefers snapshot summary `total-files-size` / `total-data-files`, otherwise sums `FileSizeBytes` on live data-file entries. It does not HEAD or GET data files, and it does not include historical snapshots, metadata-object bytes, or orphan remote objects. A missing table leaves the catalog gauges at zero and does not advance last-success. Unexpected failures increment the matching `_errors_total` series and keep the last successful values.
+
+Catalog inventory is a cheap reading of what the catalog believes is published. It is not billed or replicated storage, and it is not a Pelican prefix walk. Compare it this way:
+
+- Pelican `…/data/` against catalog `total-files-size` / `total-data-files` can match exactly. An audit on 2026-11-30 matched with zero object-count drift.
+- A walk of the whole lakehouse prefix is normally larger than `catalog_inventory_bytes`, because that prefix also holds Iceberg `metadata/` and any leftover files. That gap is expected and is not proof that live data files diverged. On the same audit, metadata was about 504 MiB on about 92.5 GiB of current-snapshot data (~0.5%).
+- The case that can grow large is orphan data files under `data/` after snapshots are dropped from the catalog without object GC. This service does not expire snapshots or collect remote objects.
+
+A Pelican lakehouse prefix walk is a manual orphan or metadata audit, not a published metric. Run it when you care about drift; do not treat “Pelican prefix > catalog snapshot” as a data-file mismatch by itself. Inventory is observational: do not gate archival, deletion, or grants on a walk, and do not run a prefix inventory inside `/metrics`.
 
 ## Grafana dashboard
 
