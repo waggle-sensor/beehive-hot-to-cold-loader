@@ -2,7 +2,7 @@
 
 [Documentation](README.md) · [Operations](operations.md) · [Implementation plan](../plans/1_prometheus_observability.md)
 
-The service exposes public `GET /metrics` on its existing internal coordination listener, default port 10001. Scraping never contacts Influx or Pelican, executes DuckDB, reads profile files or changes a job's state. The Go scheduler and SQLite journal remain authoritative. A successful scrape does not prove Influx/Pelican availability or replace a small actual-query health check.
+The service exposes public `GET /metrics` on its existing internal coordination listener, default port 10001. Scraping never contacts Influx or Pelican, executes DuckDB, walks the state directory or lakehouse, reads profile files or changes a job's state. Inventory gauges are cached from background scheduler passes. The Go scheduler and SQLite journal remain authoritative. A successful scrape does not prove Influx/Pelican availability or replace a small actual-query health check.
 
 ## Connect Prometheus
 
@@ -59,8 +59,14 @@ Application names below use prefix `hot_to_cold_`:
 | `backup_last_duration_seconds` | Gauge: wall time of the last completed backup operation |
 | `backup_last_barrier_seconds` | Gauge: drain/capture barrier duration of the last completed backup |
 | `backup_last_phase_seconds{phase}` | Gauge: last completed wait/drain/capture/upload phase durations |
+| `state_directory_bytes{kind}`, `state_directory_objects{kind}` | Gauges: regular-file bytes and counts under `--state`; `kind` is `staging` (`jobs/`), `journal` (`control.db*`), `catalog` (`catalog.db*`), or `other` |
+| `state_directory_last_success_timestamp_seconds` | Gauge: last successful state-directory walk; zero before first post-boot pass |
+| `state_directory_errors_total` | Process-local counter: failed state-directory inventory passes |
+| `catalog_inventory_bytes`, `catalog_inventory_objects` | Gauges: current Iceberg snapshot published data-file size and count from catalog metadata |
+| `catalog_inventory_last_success_timestamp_seconds` | Gauge: last successful catalog inventory; zero before first post-boot pass or while the table is missing |
+| `catalog_inventory_errors_total` | Process-local counter: failed catalog inventory passes |
 
-`mode` is `archive` or `late`. `milestone` is `routed` or `complete`. `outcome` is `success`, `error` or `canceled`. `backup_phase` uses status phases (`idle` / `waiting_boundary` / `draining_writers` / `copying` / `uploading` / `complete` / `failed`). `backup_last_phase_seconds` uses duration buckets `wait`, `drain`, `capture`, or `upload`. Stage/state names are the fixed archival state machine. Scheduler operation and wait reason labels are bounded; an `unknown` wait series is initialized for future explicitly unknown reasons. No job IDs, days, plugins, owners, paths, tokens or error strings are labels. Configure environment/deployment labels at the Prometheus target instead.
+`mode` is `archive` or `late`. `milestone` is `routed` or `complete`. `outcome` is `success`, `error` or `canceled`. `kind` is `staging`, `journal`, `catalog`, or `other`. `backup_phase` uses status phases (`idle` / `waiting_boundary` / `draining_writers` / `copying` / `uploading` / `complete` / `failed`). `backup_last_phase_seconds` uses duration buckets `wait`, `drain`, `capture`, or `upload`. Stage/state names are the fixed archival state machine. Scheduler operation and wait reason labels are bounded; an `unknown` wait series is initialized for future explicitly unknown reasons. No job IDs, days, plugins, owners, paths, tokens or error strings are labels. Configure environment/deployment labels at the Prometheus target instead.
 
 ROUTED means verified cold data is active for reads. It does not mean hot data was deleted. COMPLETE is the separate durable job outcome. Waits do not inflate failure/success counts. Retries produce separate attempt observations and one durable first milestone. Finished-attempt metrics can miss an attempt interrupted by process death; current job state and durable milestones survive that restart.
 
@@ -70,11 +76,13 @@ Standard `go_*` collectors expose runtime information. Standard `process_*` coll
 
 Metrics work when `--profile-steps` is off. JSON profiles retain detailed per-job CPU/substep/comparison evidence; they are not read during a scrape.
 
+State-directory inventory walks `--state` every `HOT_TO_COLD_STATE_INVENTORY_INTERVAL` (default `15m`, 30s timeout) even in coordinate-only mode. Catalog inventory reads the current Iceberg snapshot every `HOT_TO_COLD_CATALOG_INVENTORY_INTERVAL` (default `30m`, 2m timeout) when the catalog is open. It prefers snapshot summary `total-files-size` / `total-data-files`, otherwise sums `FileSizeBytes` on live data-file entries. It does not HEAD or GET data files, and it does not include historical snapshots, metadata-object bytes, or orphan remote objects. A missing table leaves the catalog gauges at zero and does not advance last-success. Unexpected failures increment the matching `_errors_total` series and keep the last successful values. A Pelican lakehouse prefix walk is a manual orphan/metadata audit, not a published metric.
+
 ## Grafana dashboard
 
-Import [the dashboard JSON](../observability/grafana/beehive-hot-to-cold-loader.json) or provision it with [the provider example](../observability/grafana/provisioning/dashboards.yaml). It uses schema version 38 and standard Grafana panels (target Grafana 10 or later).
+Import [the dashboard JSON](../observability/grafana/beehive-hot-to-cold-loader.json) or provision it with [the provider example](../observability/grafana/provisioning/dashboards.yaml). It uses schema version 42 and standard Grafana panels (target Grafana 10 or later).
 
-Import asks for the Prometheus datasource once and stores that choice in the dashboard. Instance and mode remain dashboard filters. API renewal panels have separate API job and instance filters. The dashboard defaults to 24 hours and refreshes every 30 seconds. Mode filters only apply to metrics carrying that label. Operational series retain instance separation. Panels cover service health, outcomes/errors, executing/waiting work, backlog/frontier, stage duration/sample counts, safe deletion/readers, profile cleanup and Go process resources.
+Import asks for the Prometheus datasource once and stores that choice in the dashboard. Instance and mode remain dashboard filters. API renewal panels have separate API job and instance filters. The dashboard defaults to 24 hours and refreshes every 30 seconds. Mode filters only apply to metrics carrying that label. Operational series retain instance separation. Panels cover service health, outcomes/errors, executing/waiting work, backlog/frontier, stage duration/sample counts, safe deletion/readers, state/catalog inventory, profile cleanup and Go process resources.
 
 Missing samples display unknown/no data. Zero/unset timestamps are hidden. Empty duration denominators produce no average, not zero latency. Histogram p95 is a bucket estimate and can be unreliable with sparse samples; check counts. Time-range milestone increases count events observed in scrape history, not events before the first scrape. Grafana is read-only: no retry, grant-release or delete controls, no embedded credentials, and no duplicate Grafana alert policy.
 

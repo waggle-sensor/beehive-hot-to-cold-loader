@@ -65,7 +65,7 @@ func envDuration(k string, d time.Duration) time.Duration {
 	return parsed
 }
 
-//main function
+// main function
 func main() {
 
 	// handle state-backup command
@@ -98,6 +98,8 @@ func run() error {
 	retention := flag.Duration("hot-retention", envDuration("HOT_TO_COLD_HOT_RETENTION", 720*time.Hour), "minimum hot age; complete UTC days, default 30 days")
 	interval := flag.Duration("interval", envDuration("HOT_TO_COLD_INTERVAL", time.Hour), "archival scheduler interval")
 	lateInterval := flag.Duration("late-interval", envDuration("HOT_TO_COLD_LATE_INTERVAL", 5*time.Minute), "late correction scheduler interval")
+	stateInventoryInterval := flag.Duration("state-inventory-interval", envDuration("HOT_TO_COLD_STATE_INVENTORY_INTERVAL", 15*time.Minute), "state-directory inventory interval")
+	catalogInventoryInterval := flag.Duration("catalog-inventory-interval", envDuration("HOT_TO_COLD_CATALOG_INVENTORY_INTERVAL", 30*time.Minute), "catalog snapshot inventory interval")
 	profileRetentionText := flag.String("profile-retention", env("HOT_TO_COLD_PROFILE_RETENTION", "720h"), "performance profile retention after completion; 0 disables expiry")
 	profileSteps := flag.Bool("profile-steps", false, "record per-attempt wall/CPU timings and process-lifetime RSS; disabled by default")
 	keepStaging := flag.Bool("keep-staging", false, "retain transient job data after completion for debugging")
@@ -142,7 +144,7 @@ func run() error {
 			return err
 		}
 	}
-	if *retention <= 0 || *interval <= 0 || *lateInterval <= 0 {
+	if *retention <= 0 || *interval <= 0 || *lateInterval <= 0 || *stateInventoryInterval <= 0 || *catalogInventoryInterval <= 0 {
 		return errors.New("positive retention/scheduling intervals required")
 	}
 	if *start == "" || *lakehouse == "" || (!*coordinateOnly && (*bucketID == "" || *engine == "")) {
@@ -229,6 +231,7 @@ func run() error {
 	}
 	metrics := observability.New(*retention, *deleteEnabled, *coordinateOnly)
 	var runner *archive.Runner
+	var cat *storage.Catalog
 	if !*coordinateOnly {
 		source := storage.Influx{URL: *influxURL, Org: *org, Bucket: *bucket, Token: os.Getenv("INFLUX_TOKEN"), Engine: *engine, BucketID: *bucketID, Binary: *influxd, Lock: lock}
 		if e = source.ValidateSource(ctx); e != nil {
@@ -243,7 +246,7 @@ func run() error {
 		if e != nil {
 			return e
 		}
-		cat, e := storage.OpenCatalog(ctx, filepath.Join(root, "catalog.db"), *lakehouse, pelican)
+		cat, e = storage.OpenCatalog(ctx, filepath.Join(root, "catalog.db"), *lakehouse, pelican)
 		if e != nil {
 			return e
 		}
@@ -330,13 +333,15 @@ func run() error {
 		}
 		backupService.Remote = remote
 	}
+	inventory := observability.NewInventory()
 	metricsHandler := metrics.Handler(func(ctx context.Context) (observability.Snapshot, error) {
 		id, at := metrics.Retrying()
 		samples, err := store.MetricsSnapshot(ctx, control.SnapshotOptions{Retention: *retention, DeletionEnabled: *deleteEnabled, CoordinateOnly: *coordinateOnly, RetryID: id, RetryAt: at})
 		if err != nil {
 			return nil, err
 		}
-		return append(samples, backupService.Samples()...), nil
+		samples = append(samples, backupService.Samples()...)
+		return append(samples, inventory.Samples()...), nil
 	})
 	server := &http.Server{Addr: *addr, Handler: &control.Server{Store: store, LoaderToken: tokens[0], ReaderToken: tokens[1], AdminToken: tokens[2], MetricsHandler: metricsHandler, Retention: *retention, Backups: backupService}, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
 	errch := make(chan error, 1)
@@ -349,7 +354,7 @@ func run() error {
 	log.Printf("archiver serving %s; retention=%s deletion=%t lakehouse=%s table=%s.%s", *addr, *retention, *deleteEnabled, *lakehouse, tableIdentity.Namespace(), tableIdentity.Name())
 	archiveAt, lateAt, retryAt := time.Time{}, time.Time{}, time.Time{}
 	maintenance := &archive.ProfileRetention{Runner: runner, Duration: profileRetention}
-	var maintenanceAt time.Time
+	var maintenanceAt, stateAt, catalogAt time.Time
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -376,6 +381,31 @@ func run() error {
 			metrics.SchedulerIteration.Set(float64(now.UnixNano()) / 1e9)
 			if !now.Before(retryAt) {
 				metrics.Retry("", time.Time{})
+			}
+			if !now.Before(stateAt) {
+				invCtx, stop := context.WithTimeout(ctx, 30*time.Second)
+				usage, walkErr := storage.WalkStateDirectory(invCtx, root)
+				stop()
+				bytes, objects := map[string]int64{}, map[string]int64{}
+				for kind, counts := range usage {
+					bytes[kind] = counts.Bytes
+					objects[kind] = counts.Objects
+				}
+				inventory.RecordState(bytes, objects, walkErr, now)
+				if walkErr != nil {
+					log.Printf("state inventory: %v", walkErr)
+				}
+				stateAt = now.Add(*stateInventoryInterval)
+			}
+			if cat != nil && !now.Before(catalogAt) {
+				invCtx, stop := context.WithTimeout(ctx, 2*time.Minute)
+				got, catalogErr := cat.CurrentSnapshotInventory(invCtx)
+				stop()
+				inventory.RecordCatalog(got.Bytes, got.Objects, got.Present, catalogErr, now)
+				if catalogErr != nil {
+					log.Printf("catalog inventory: %v", catalogErr)
+				}
+				catalogAt = now.Add(*catalogInventoryInterval)
 			}
 			if *coordinateOnly {
 				continue

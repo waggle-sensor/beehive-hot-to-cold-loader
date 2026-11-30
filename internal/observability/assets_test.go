@@ -37,7 +37,8 @@ func TestDashboardAndRuleMetricsExist(t *testing.T) {
 		}
 		// Include backup gauges even when Remote is unset (backup_configured=0).
 		backups := &control.BackupService{Store: store}
-		return append(samples, backups.Samples()...), nil
+		samples = append(samples, backups.Samples()...)
+		return append(samples, observability.NewInventory().Samples()...), nil
 	})
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
