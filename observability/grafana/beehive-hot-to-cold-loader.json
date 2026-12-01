@@ -503,7 +503,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
           "expr": "max without(instance) (hot_to_cold_hot_retention_seconds{job=\"beehive-hot-to-cold-loader\"})",
@@ -519,7 +519,7 @@
     {
       "datasource": {
         "type": "prometheus",
-        "uid": "prometheus"
+        "uid": "${DS_PROMETHEUS}"
       },
       "description": "How far the frontier sits behind the hot-retention deadline. Zero means it is inside that window. Scheduling by whole UTC days can add up to one day. This is not deletion lag.",
       "fieldConfig": {
@@ -2434,6 +2434,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "records",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -2533,6 +2534,7 @@
                   "mode": "dashed+area"
                 }
               },
+              "displayName": "lag",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -2637,6 +2639,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "records",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -2732,6 +2735,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "age",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -2850,7 +2854,7 @@
             {
               "datasource": {
                 "type": "prometheus",
-                "uid": "prometheus"
+                "uid": "${DS_PROMETHEUS}"
               },
               "editorMode": "code",
               "expr": "sum by(job,mode,stage) (rate(hot_to_cold_step_duration_seconds_sum{job=\"beehive-hot-to-cold-loader\",mode=~\"$mode\"}[$__rate_interval])) / (sum by(job,mode,stage) (rate(hot_to_cold_step_duration_seconds_count{job=\"beehive-hot-to-cold-loader\",mode=~\"$mode\"}[$__rate_interval])))",
@@ -2866,7 +2870,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${DS_PROMETHEUS}"
           },
           "description": "Mean wall time of finished attempts per stage in the selected window. The slices add up to the typical executing time through those steps, not calendar time of one job and not ordinary waits. Mode filter applies. No finished attempts means no slice. Samples reset when the process restarts.",
           "fieldConfig": {
@@ -3199,6 +3203,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "jobs",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -3402,6 +3407,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "leases",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -3529,7 +3535,7 @@
         {
           "datasource": {
             "type": "prometheus",
-            "uid": "prometheus"
+            "uid": "${DS_PROMETHEUS}"
           },
           "description": "Read grants kept for diagnosis after expiry and the drain grace. They no longer block deletion.",
           "fieldConfig": {
@@ -3571,6 +3577,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "leases",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -3610,7 +3617,7 @@
             {
               "datasource": {
                 "type": "prometheus",
-                "uid": "prometheus"
+                "uid": "${DS_PROMETHEUS}"
               },
               "expr": "max without(instance) (hot_to_cold_readers_expired{job=\"beehive-hot-to-cold-loader\"})",
               "instant": false,
@@ -3667,6 +3674,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "files",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -3726,7 +3734,7 @@
           "fieldConfig": {
             "defaults": {
               "color": {
-                "mode": "palette-classic"
+                "mode": "thresholds"
               },
               "custom": {
                 "axisBorderShow": false,
@@ -3762,6 +3770,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "errors",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -3769,6 +3778,10 @@
                   {
                     "color": "green",
                     "value": 0
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
                   }
                 ]
               },
@@ -3824,7 +3837,7 @@
         "x": 0,
         "y": 26
       },
-      "id": 119,
+      "id": 135,
       "panels": [
         {
           "datasource": {
@@ -4672,7 +4685,7 @@
                       "steps": [
                         {
                           "color": "green",
-                          "value": null
+                          "value": 0
                         },
                         {
                           "color": "red",
@@ -4700,7 +4713,7 @@
                       "steps": [
                         {
                           "color": "green",
-                          "value": null
+                          "value": 0
                         },
                         {
                           "color": "red",
@@ -4971,225 +4984,11 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "description": "Iceberg snapshot published data-file size from catalog metadata. This is a good estimate on the size of the lakehouse in Pelican. This is not a Pelican prefix walk and excludes historical snapshots, metadata objects, and orphans. A manual walk of the directory in Pelican is needed for an actual size of the lakehouse.",
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "mode": "palette-classic"
-              },
-              "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "",
-                "axisPlacement": "auto",
-                "barAlignment": 0,
-                "barWidthFactor": 0.6,
-                "drawStyle": "line",
-                "fillOpacity": 0,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "insertNulls": false,
-                "lineInterpolation": "linear",
-                "lineWidth": 1,
-                "pointSize": 5,
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "showPoints": "auto",
-                "showValues": false,
-                "spanNulls": false,
-                "stacking": {
-                  "group": "A",
-                  "mode": "none"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "mappings": [
-                {
-                  "options": {
-                    "match": "null",
-                    "result": {
-                      "color": "gray",
-                      "text": "Unknown"
-                    }
-                  },
-                  "type": "special"
-                }
-              ],
-              "noValue": "Unknown",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": 0
-                  }
-                ]
-              },
-              "unit": "bytes"
-            }
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 0,
-            "y": 43
-          },
-          "id": 112,
-          "options": {
-            "legend": {
-              "calcs": [],
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": false
-            },
-            "tooltip": {
-              "hideZeros": false,
-              "mode": "single",
-              "sort": "none"
-            }
-          },
-          "pluginVersion": "13.3.0",
-          "targets": [
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${DS_PROMETHEUS}"
-              },
-              "expr": "max without(instance) (hot_to_cold_catalog_inventory_bytes{job=\"beehive-hot-to-cold-loader\"})",
-              "instant": true,
-              "legendFormat": "",
-              "range": false,
-              "refId": "A"
-            }
-          ],
-          "title": "Catalog published bytes",
-          "type": "timeseries"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "description": "Iceberg snapshot published data-file count from catalog metadata. Missing table or no successful pass is zero, not proof the lakehouse is empty. This is a good estimate on the count of objects in the lakehouse in Pelican. A manual walk of the directory in Pelican is needed for an actual count of the lakehouse.",
-          "fieldConfig": {
-            "defaults": {
-              "color": {
-                "mode": "palette-classic"
-              },
-              "custom": {
-                "axisBorderShow": false,
-                "axisCenteredZero": false,
-                "axisColorMode": "text",
-                "axisLabel": "",
-                "axisPlacement": "auto",
-                "barAlignment": 0,
-                "barWidthFactor": 0.6,
-                "drawStyle": "line",
-                "fillOpacity": 0,
-                "gradientMode": "none",
-                "hideFrom": {
-                  "legend": false,
-                  "tooltip": false,
-                  "viz": false
-                },
-                "insertNulls": false,
-                "lineInterpolation": "linear",
-                "lineWidth": 1,
-                "pointSize": 5,
-                "scaleDistribution": {
-                  "type": "linear"
-                },
-                "showPoints": "auto",
-                "showValues": false,
-                "spanNulls": false,
-                "stacking": {
-                  "group": "A",
-                  "mode": "none"
-                },
-                "thresholdsStyle": {
-                  "mode": "off"
-                }
-              },
-              "mappings": [
-                {
-                  "options": {
-                    "match": "null",
-                    "result": {
-                      "color": "gray",
-                      "text": "Unknown"
-                    }
-                  },
-                  "type": "special"
-                }
-              ],
-              "noValue": "Unknown",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": 0
-                  }
-                ]
-              },
-              "unit": "short"
-            }
-          },
-          "gridPos": {
-            "h": 8,
-            "w": 8,
-            "x": 8,
-            "y": 43
-          },
-          "id": 108,
-          "options": {
-            "legend": {
-              "calcs": [],
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": false
-            },
-            "tooltip": {
-              "hideZeros": false,
-              "mode": "single",
-              "sort": "none"
-            }
-          },
-          "pluginVersion": "13.3.0",
-          "targets": [
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "${DS_PROMETHEUS}"
-              },
-              "expr": "max without(instance) (hot_to_cold_catalog_inventory_objects{job=\"beehive-hot-to-cold-loader\"})",
-              "instant": true,
-              "legendFormat": "",
-              "range": false,
-              "refId": "A"
-            }
-          ],
-          "title": "Catalog published objects",
-          "type": "timeseries"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
           "description": "Failed state-directory inventory walks since process start. The counter resets on restart. A failed walk leaves the last successful bytes/objects gauges unchanged.",
           "fieldConfig": {
             "defaults": {
               "color": {
-                "mode": "palette-classic"
+                "mode": "thresholds"
               },
               "custom": {
                 "axisBorderShow": false,
@@ -5225,6 +5024,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "state_inventory_errors",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -5232,12 +5032,15 @@
                   {
                     "color": "green",
                     "value": 0
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
                   }
                 ]
               },
               "unit": "short"
-            },
-            "overrides": []
+            }
           },
           "gridPos": {
             "h": 8,
@@ -5281,11 +5084,237 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
+          "description": "Iceberg snapshot published data-file size from catalog metadata. This is a good estimate on the size of the lakehouse in Pelican. This is not a Pelican prefix walk and excludes historical snapshots, metadata objects, and orphans. A manual walk of the directory in Pelican is needed for an actual size of the lakehouse.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic",
+                "seriesBy": "last"
+              },
+              "custom": {
+                "axisBorderShow": false,
+                "axisCenteredZero": false,
+                "axisColorMode": "text",
+                "axisLabel": "",
+                "axisPlacement": "auto",
+                "barAlignment": 0,
+                "barWidthFactor": 0.6,
+                "drawStyle": "line",
+                "fillOpacity": 27,
+                "gradientMode": "opacity",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "insertNulls": false,
+                "lineInterpolation": "linear",
+                "lineStyle": {
+                  "fill": "solid"
+                },
+                "lineWidth": 1,
+                "pointSize": 5,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "showPoints": "auto",
+                "showValues": false,
+                "spanNulls": false,
+                "stacking": {
+                  "group": "A",
+                  "mode": "none"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "displayName": "total_catalog_bytes",
+              "mappings": [
+                {
+                  "options": {
+                    "match": "null",
+                    "result": {
+                      "color": "#808080",
+                      "index": 0,
+                      "text": "Unknown"
+                    }
+                  },
+                  "type": "special"
+                }
+              ],
+              "noValue": "Unknown",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": 0
+                  }
+                ]
+              },
+              "unit": "bytes"
+            }
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 0,
+            "y": 43
+          },
+          "id": 127,
+          "options": {
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "tooltip": {
+              "hideZeros": false,
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "pluginVersion": "13.3.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "expr": "max without(instance) (hot_to_cold_catalog_inventory_bytes{job=\"beehive-hot-to-cold-loader\"})",
+              "legendFormat": "__auto",
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Catalog published bytes",
+          "type": "timeseries"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "description": "Iceberg snapshot published data-file count from catalog metadata. Missing table or no successful pass is zero, not proof the lakehouse is empty. This is a good estimate on the count of objects in the lakehouse in Pelican. A manual walk of the directory in Pelican is needed for an actual count of the lakehouse.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic",
+                "seriesBy": "last"
+              },
+              "custom": {
+                "axisBorderShow": false,
+                "axisCenteredZero": false,
+                "axisColorMode": "text",
+                "axisLabel": "",
+                "axisPlacement": "auto",
+                "barAlignment": 0,
+                "barWidthFactor": 0.6,
+                "drawStyle": "line",
+                "fillOpacity": 27,
+                "gradientMode": "opacity",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "insertNulls": false,
+                "lineInterpolation": "linear",
+                "lineStyle": {
+                  "fill": "solid"
+                },
+                "lineWidth": 1,
+                "pointSize": 5,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "showPoints": "auto",
+                "showValues": false,
+                "spanNulls": false,
+                "stacking": {
+                  "group": "A",
+                  "mode": "none"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "displayName": "total_catalog_objects",
+              "mappings": [
+                {
+                  "options": {
+                    "match": "null",
+                    "result": {
+                      "color": "#808080",
+                      "index": 0,
+                      "text": "Unknown"
+                    }
+                  },
+                  "type": "special"
+                }
+              ],
+              "noValue": "Unknown",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": 0
+                  }
+                ]
+              },
+              "unit": "short"
+            }
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 8,
+            "x": 8,
+            "y": 43
+          },
+          "id": 128,
+          "options": {
+            "legend": {
+              "calcs": [],
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": false
+            },
+            "tooltip": {
+              "hideZeros": false,
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "pluginVersion": "13.3.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "expr": "max without(instance) (hot_to_cold_catalog_inventory_objects{job=\"beehive-hot-to-cold-loader\"})",
+              "legendFormat": "__auto",
+              "range": true,
+              "refId": "A"
+            }
+          ],
+          "title": "Catalog published objects",
+          "type": "timeseries"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "description": "Failed catalog snapshot inventory passes since process start. The counter resets on restart. A missing table is not an error. Unexpected failures leave the last successful catalog gauges unchanged.",
           "fieldConfig": {
             "defaults": {
               "color": {
-                "mode": "palette-classic"
+                "mode": "thresholds"
               },
               "custom": {
                 "axisBorderShow": false,
@@ -5321,6 +5350,7 @@
                   "mode": "off"
                 }
               },
+              "displayName": "catalog_inventory_errors",
               "noValue": "Unknown",
               "thresholds": {
                 "mode": "absolute",
@@ -5328,12 +5358,15 @@
                   {
                     "color": "green",
                     "value": 0
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
                   }
                 ]
               },
               "unit": "short"
-            },
-            "overrides": []
+            }
           },
           "gridPos": {
             "h": 8,
@@ -5372,7 +5405,9 @@
           "title": "Catalog inventory-pass errors",
           "type": "timeseries"
         }
-      ]
+      ],
+      "title": "Inventory",
+      "type": "row"
     },
     {
       "collapsed": true,
