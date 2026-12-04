@@ -37,7 +37,7 @@ func profileName(name string) bool {
 			return true
 		}
 	}
-	for _, operation := range []string{"reconcile", "verify", "delete"} {
+	for _, operation := range []string{"reconcile", "verify", "verify_receipt", "delete"} {
 		prefix := "operation-" + operation + "-"
 		if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ".json") && len(name) > len(prefix)+5 {
 			return true

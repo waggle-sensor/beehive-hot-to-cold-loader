@@ -295,6 +295,9 @@ func run() error {
 		if e = runner.CleanupCompleted(); e != nil {
 			return e
 		}
+		if e = runner.CleanupRouted(); e != nil {
+			return e
+		}
 	}
 	backupService := &control.BackupService{Store: store, Scratch: env("HOT_TO_COLD_BACKUP_SCRATCH", ""), StateRoot: root, Image: env("HOT_TO_COLD_BACKUP_IMAGE", ""), Parent: ctx, Boundary: make(chan func())}
 	if backupService.Scratch != "" {

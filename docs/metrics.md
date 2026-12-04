@@ -118,7 +118,7 @@ After startup and then daily, enabled non-coordinate-only service instances run 
 Only these regular performance files inside the verified job directory qualify:
 
 - `step-<known-state>-<unique>.json`;
-- `operation-reconcile-*.json`, `operation-verify-*.json`, `operation-delete-*.json`;
+- `operation-reconcile-*.json`, `operation-verify-*.json`, `operation-verify_receipt-*.json`, `operation-delete-*.json`;
 - `expected-profile.json` and `packing-profile.json`.
 
 Unfinished/failing jobs retain all profiles. Failed-attempt reports of an eventually completed job follow its completion retention window. Legacy jobs with unknown completion time retain profiles. Unknown files, pending writes, symlinks, manifests, verification evidence, receipts, journals, catalogs and job directories are preserved. No recursive deletion, remote storage cleanup or historical research/fixture scan occurs. Maintenance errors never alter job outcomes or authorize/retry hot-data deletion.

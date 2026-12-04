@@ -345,7 +345,7 @@ def operation_reports(value, predelete=False):
     required={('reconcile','EXPORTED'):['normalization','influx_extraction','exact_comparison'],
               ('verify','COMMITTED'):['object_readback','read_setup','exact_comparison','publish_hint','verification_journal']}
     if predelete:
-        required.update({('verify','DELETING'):['object_readback','read_setup','exact_comparison','verification_journal'],
+        required.update({('verify_receipt','DELETING'):['load_receipt','remote_digests','verification_journal'],
                          ('delete','DELETING'):['source_validation','delete_request']})
     success=set();totals={}
     for record in records:
@@ -428,9 +428,10 @@ def routed():
     materialization=json.loads((Path(value['work'])/'expected-profile.json').read_text())
     if materialization.get('passed') is not True or materialization.get('threads')!=16 or materialization.get('memory')!=os.environ['NATIVE_MEMORY']:
         raise AssertionError('missing completed fixed-policy materialization')
-    # Capture byte sizes while staging still exists; normal cleanup removes
-    # these data files only after confirmed fixture deletion.
-    data_bytes=sum((Path(value['work'])/Path(urlsplit(url).path).name).stat().st_size for url in value['files'])
+    # Packed locals are cleared at ROUTED; packing-profile data_bytes is the
+    # retained size of the published objects for throughput accounting.
+    data_bytes=int(packing.get('data_bytes') or 0)
+    if data_bytes<=0:raise AssertionError('packing profile missing published data_bytes after ROUTED cleanup')
     operations=operation_reports(value)
     return {"operations":operations,"job":value,"normalization":normalization,"build":{"materialization":materialization,"packing":packing},"data_file_bytes":data_bytes,"status":base.coord('/v1/status')}
 
@@ -539,7 +540,8 @@ def complete():
     if flux_count(start,end)!=0 or flux_count(end,next_end)!=1:raise AssertionError('fixture deletion boundary/count mismatch')
     old=base.load('verify')['worker_verification']
     again=json.loads((Path(value['work'])/'verification-DELETING.json').read_text())
-    if not again['full_multiset_equal'] or again['file_sha256']!=old['file_sha256']:raise AssertionError('missing full pre-delete re-verification')
+    if not again.get('receipt_verified') or again.get('file_sha256')!=old['file_sha256']:
+        raise AssertionError('missing pre-delete receipt verification')
     return {'job':value,'deletion_reverified':True,'target_day_rows':0,'retained_hot_rows':1,'status':base.coord('/v1/status')}
 
 

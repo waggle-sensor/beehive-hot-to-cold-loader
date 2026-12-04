@@ -383,7 +383,7 @@ class OperationProfileTests(unittest.TestCase):
         value={'id':'job','day':'2025-03-01','work':str(root)}
         specs=[('reconcile','EXPORTED',['normalization','influx_extraction','exact_comparison']),
                ('verify','COMMITTED',['object_readback','read_setup','exact_comparison','publish_hint','verification_journal']),
-               ('verify','DELETING',['object_readback','read_setup','exact_comparison','verification_journal']),
+               ('verify_receipt','DELETING',['load_receipt','remote_digests','verification_journal']),
                ('delete','DELETING',['source_validation','delete_request'])]
         records=[]
         for i,(operation,state,names) in enumerate(specs):
@@ -400,7 +400,7 @@ class OperationProfileTests(unittest.TestCase):
             result=full_probe.operation_reports(value,predelete=True)
             self.assertEqual(len(result['attempts']),4)
             self.assertEqual(result['totals']['reconcile/EXPORTED']['steps']['influx_extraction']['seconds_all_attempts'],1)
-            self.assertEqual(result['totals']['verify/DELETING']['seconds_all_attempts'],4)
+            self.assertEqual(result['totals']['verify_receipt/DELETING']['seconds_all_attempts'],3)
             self.assertEqual(result['totals']['delete/DELETING']['steps']['delete_request']['seconds_all_attempts'],1)
             failed={**records[0],'passed':False,'steps':[dict(records[0]['steps'][0],failed=True)]}
             (root/'operation-failed.json').write_text(json.dumps(failed))
@@ -431,7 +431,7 @@ class OperationProfileTests(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'job/day'):full_probe.operation_reports(value)
 
     def test_reconciliation_and_remote_projection_policies_are_distinct(self):
-        for index,projection in ((0,'baseline'),(1,'raw_tag_dictionary'),(2,None),(1,'baseline'),(1,'both_dictionary')):
+        for index,projection in ((0,'baseline'),(1,'raw_tag_dictionary'),(1,None),(1,'baseline'),(1,'both_dictionary')):
             with TemporaryDirectory() as temp:
                 root=Path(temp);value,records=self.fixture(root)
                 detail=next(step['comparison'] for step in records[index]['steps'] if step['name']=='exact_comparison')

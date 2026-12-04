@@ -99,7 +99,7 @@ The timed worker stages are:
 | `BUILT` | Data upload, SHA readback, metadata and manifests, and the catalog commit |
 | `COMMITTED` | Object-hash readback, full remote scan and comparison, and hint publication |
 | `REMOTE_VERIFIED` | Managed route and frontier activation |
-| `DELETING` | Full reverification, then the Influx delete request |
+| `DELETING` | Receipt hash check against COMMITTED `file_sha256`, then the Influx delete request |
 | `DELETE_REQUESTED` | Confirm the interval is empty, then finish and clean up |
 
 This harness enables `--profile-steps`. The flag does not change durable transitions, retries, or deletion guards. A missing profile fails the run. CPU deltas cover the Go process and the native children it reaped during the attempt. RSS is a process-lifetime high-water mark. Parent and child peaks stay separate. Kernel cgroup peaks include page cache. Each archiver restart has a new cgroup, and the sampler keeps the earlier observations. Probe reports record their own kernel peaks before exit. Disk sampling can miss a file that existed only briefly or was already unlinked. Peaks from different roles are not one combined VM peak.
@@ -130,7 +130,7 @@ Fresh runs fix the native thread policy. Normalization uses sixteen threads, mer
 
 `run.json` records `execution_policy`: those thread counts, canonical reuse, fixed partitioning, and `tag_dictionary`, `raw_tag_dictionary`, and `local_dictionary`. `export-dedup.json` records the normalization policy the job used. `expected-profile.json` and `packing-profile.json` record the threads the build used. An existing prepared directory keeps its frozen commands. Prepare a fresh run to validate this policy. Preparation does not modify a deployed service.
 
-Before fixture deletion, `routed` requires the recorded policies: build `tag_dictionary` with sixteen build threads and two sort threads, the configured memory, canonical staging reuse, all fifteen fresh per-file proofs, and the new whole-build proof that reuses those shards. Reconciliation profiles must report `raw_tag_dictionary`. `COMMITTED` and `DELETING` profiles must report `local_dictionary`. Every one of those proofs is a fresh sixteen-thread exact comparison. A remote scan is read again. Older build shards and earlier proof output do not replace it. A missing or legacy profile fails the run. `routed.json` and `summary.json` keep the materialization, packing, and operation profiles after the confirmed-deletion staging cleanup.
+Before fixture deletion, `routed` requires the recorded policies: build `tag_dictionary` with sixteen build threads and two sort threads, the configured memory, canonical staging reuse, all fifteen fresh per-file proofs, and the new whole-build proof that reuses those shards. Reconciliation profiles must report `raw_tag_dictionary`. `COMMITTED` full-verify profiles must report `local_dictionary`. Every one of those proofs is a fresh sixteen-thread exact comparison. A remote scan is read again. Older build shards and earlier proof output do not replace it. Parked pre-delete requires `verify_receipt/DELETING` against the COMMITTED `file_sha256` receipt. A missing or legacy profile fails the run. `routed.json` and `summary.json` keep the materialization, packing, and operation profiles after the confirmed-deletion staging cleanup.
 
 ## Bounded API probe filters
 
@@ -144,7 +144,7 @@ Fresh runs require `operation-*.json` reports. `routed.json` includes the pre-de
 | --- | --- |
 | `reconcile/EXPORTED` | Normalization, Influx extraction, and exact comparison |
 | `verify/COMMITTED` | Object SHA readback, setup, fresh exact comparison, hint publication, and the verification journal |
-| `verify/DELETING` | Fresh pre-delete verification, timed on its own |
+| `verify_receipt/DELETING` | Load COMMITTED hash receipt and remote-digest published objects |
 | `delete/DELETING` | Source validation and the HTTP delete request |
 
 Every attempt is kept. Totals include failures, wall time, self and child CPU, and the nested comparison-phase times. Normalization profiles still record partition, sort, and merge. A successful record has its ordered steps, CPU usage, sixteen base threads, and a nested comparison `threads` count of sixteen. Missing evidence before routing fails the run before deletion is enabled. Missing evidence after deletion fails the final measurement and does not replay the delete.

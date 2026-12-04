@@ -253,6 +253,83 @@ func (w *Worker) Commit(ctx context.Context, job *control.Job) (string, error) {
 	return w.Catalog.Commit(ctx, job)
 }
 
+// VerifyReceipt proves published objects still match the COMMITTED hash receipt
+// without rematerializing expected.parquet. Used after parked-ROUTED scratch
+// cleanup; straight-through DELETING keeps locals and calls Verify instead.
+func (w *Worker) VerifyReceipt(ctx context.Context, job *control.Job) (err error) {
+	profile := newOperationProfile(job, "verify_receipt", w.Duck)
+	defer func() { profile.finish(job.Work, err) }()
+	if job.Work == "" {
+		return errors.New("job work directory required")
+	}
+	if len(job.Files) == 0 {
+		return errors.New("published files required for receipt verification")
+	}
+	var receipt struct {
+		FileSHA256 map[string]string `json:"file_sha256"`
+		Metadata   string            `json:"metadata"`
+	}
+	if err = profile.measure("load_receipt", func() error {
+		data, e := os.ReadFile(filepath.Join(job.Work, "verification-COMMITTED.json"))
+		if e != nil {
+			return e
+		}
+		if e = json.Unmarshal(data, &receipt); e != nil {
+			return e
+		}
+		if len(receipt.FileSHA256) == 0 {
+			return errors.New("COMMITTED verification receipt missing file_sha256")
+		}
+		if job.Metadata != "" && receipt.Metadata != "" && receipt.Metadata != job.Metadata {
+			return errors.New("COMMITTED verification receipt metadata mismatch")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err = profile.measure("remote_digests", func() error {
+		if len(receipt.FileSHA256) != len(job.Files) {
+			return errors.New("COMMITTED verification receipt file set mismatch")
+		}
+		for _, remote := range job.Files {
+			want, ok := receipt.FileSHA256[remote]
+			if !ok || want == "" {
+				return fmt.Errorf("COMMITTED verification receipt missing %s", filepath.Base(remote))
+			}
+			got, e := w.Catalog.IO.DigestObject(ctx, remote)
+			if e != nil {
+				return e
+			}
+			if got != want {
+				return errors.New("remote object SHA-256 differs from receipt")
+			}
+		}
+		for remote := range receipt.FileSHA256 {
+			found := false
+			for _, name := range job.Files {
+				if name == remote {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return errors.New("COMMITTED verification receipt has unexpected file")
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	err = profile.measure("verification_journal", func() error {
+		return writeJSON(filepath.Join(job.Work, "verification-"+job.State+".json"), map[string]any{
+			"job": job.ID, "day": job.Day, "metadata": job.Metadata, "source_metadata": job.SourceMetadata,
+			"source_bucket_id": w.Influx.BucketID, "file_sha256": receipt.FileSHA256,
+			"receipt_verified": true, "full_multiset_equal": false, "hint_published": false,
+		})
+	})
+	return err
+}
+
 // Verify re-reads the remote objects and proves them against the local expected
 // file. The routing hint is published only from COMMITTED, before deletion.
 func (w *Worker) Verify(ctx context.Context, job *control.Job) (err error) {

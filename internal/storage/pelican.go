@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -278,6 +279,20 @@ func (p *Pelican) Upload(ctx context.Context, local, remote string) error {
 	return p.VerifyObject(ctx, local, remote)
 }
 
+// DigestObject returns the lowercase SHA-256 of a fresh remote GET.
+func (p *Pelican) DigestObject(ctx context.Context, remote string) (string, error) {
+	resp, e := p.request(ctx, "GET", remote, nil, 0)
+	if e != nil {
+		return "", e
+	}
+	defer resp.Body.Close()
+	hash := sha256.New()
+	if _, e = io.Copy(hash, resp.Body); e != nil {
+		return "", e
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
 // VerifyObject compares the SHA-256 of the local file with a fresh remote read.
 func (p *Pelican) VerifyObject(ctx context.Context, local, remote string) error {
 	f, e := os.Open(local)
@@ -289,16 +304,11 @@ func (p *Pelican) VerifyObject(ctx context.Context, local, remote string) error 
 	if _, e = io.Copy(want, f); e != nil {
 		return e
 	}
-	resp, e := p.request(ctx, "GET", remote, nil, 0)
+	got, e := p.DigestObject(ctx, remote)
 	if e != nil {
 		return e
 	}
-	defer resp.Body.Close()
-	got := sha256.New()
-	if _, e = io.Copy(got, resp.Body); e != nil {
-		return e
-	}
-	if !bytes.Equal(want.Sum(nil), got.Sum(nil)) {
+	if hex.EncodeToString(want.Sum(nil)) != got {
 		return errors.New("remote object SHA-256 differs")
 	}
 	return nil

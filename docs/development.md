@@ -10,7 +10,7 @@
 | `internal/control/store.go` | SQLite journal, permits, inbox/quarantine, pinned read views, scheduling selection, activation, and recovery |
 | `internal/control/http.go` | Role-authenticated coordination/status commands and public metrics route |
 | `internal/control/metrics.go` | Transactional outcome totals and bounded journal snapshots |
-| `internal/archive/runner.go` | Recoverable state transitions, deletion guards, and completed-job scratch cleanup |
+| `internal/archive/runner.go` | Recoverable state transitions, deletion guards, parked-ROUTED/completed scratch cleanup, and receipt vs full DELETING verify |
 | `internal/archive/profile.go`, `retention.go` | Step reports and bounded completed-profile maintenance |
 | `internal/storage/influx*.go` | Source validation, engine export, independent CSV query decoding, and deletion |
 | `internal/storage/normalize.go`, `export_dedup.go`, `staging*.go` | Primitive Parquet, overwrite normalization, and bounded merge |
