@@ -262,9 +262,6 @@ func (w *Worker) VerifyReceipt(ctx context.Context, job *control.Job) (err error
 	if job.Work == "" {
 		return errors.New("job work directory required")
 	}
-	if len(job.Files) == 0 {
-		return errors.New("published files required for receipt verification")
-	}
 	var receipt struct {
 		FileSHA256 map[string]string `json:"file_sha256"`
 		Metadata   string            `json:"metadata"`
@@ -277,7 +274,7 @@ func (w *Worker) VerifyReceipt(ctx context.Context, job *control.Job) (err error
 		if e = json.Unmarshal(data, &receipt); e != nil {
 			return e
 		}
-		if len(receipt.FileSHA256) == 0 {
+		if receipt.FileSHA256 == nil {
 			return errors.New("COMMITTED verification receipt missing file_sha256")
 		}
 		if job.Metadata != "" && receipt.Metadata != "" && receipt.Metadata != job.Metadata {

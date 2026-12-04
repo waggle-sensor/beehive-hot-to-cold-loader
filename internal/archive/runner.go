@@ -195,8 +195,10 @@ func (r *Runner) finish(job *control.Job) error {
 // usesReceiptVerify reports whether DELETING should hash-check against the
 // COMMITTED receipt instead of a full local Verify. Parked jobs clear scratch;
 // straight-through jobs keep expected.parquet and published file copies.
+// An empty-day publish (no data files) still uses full Verify when expected
+// remains; receipt mode applies only once that local proof input is gone.
 func usesReceiptVerify(job *control.Job) bool {
-	if job.Work == "" || len(job.Files) == 0 {
+	if job.Work == "" {
 		return true
 	}
 	if _, e := os.Stat(filepath.Join(job.Work, "expected.parquet")); e != nil {
