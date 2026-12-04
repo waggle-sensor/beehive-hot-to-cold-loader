@@ -79,16 +79,18 @@ func TestDashboardAndRuleMetricsExist(t *testing.T) {
 			}
 		}
 	}
+	type dashPanel struct {
+		ID      int         `json:"id"`
+		Type    string      `json:"type"`
+		Targets []struct {
+			Expr string `json:"expr"`
+		} `json:"targets"`
+		Panels []dashPanel `json:"panels"`
+	}
 	var dashboard struct {
-		UID    string `json:"uid"`
-		Schema int    `json:"schemaVersion"`
-		Panels []struct {
-			ID      int    `json:"id"`
-			Type    string `json:"type"`
-			Targets []struct {
-				Expr string `json:"expr"`
-			} `json:"targets"`
-		} `json:"panels"`
+		UID    string      `json:"uid"`
+		Schema int         `json:"schemaVersion"`
+		Panels []dashPanel `json:"panels"`
 	}
 	if err = json.Unmarshal(read("grafana/beehive-hot-to-cold-loader.json"), &dashboard); err != nil {
 		t.Fatal(err)
@@ -97,43 +99,58 @@ func TestDashboardAndRuleMetricsExist(t *testing.T) {
 		t.Fatal("unstable dashboard identity/schema")
 	}
 	ids := map[int]bool{}
-	for _, panel := range dashboard.Panels {
-		if ids[panel.ID] {
-			t.Fatal("duplicate panel ID")
-		}
-		ids[panel.ID] = true
-		if panel.Type == "row" || panel.Type == "text" {
-			continue
-		}
-		if len(panel.Targets) == 0 {
-			t.Fatal("panel missing query")
-		}
-		for _, target := range panel.Targets {
-			check(target.Expr)
-			// Node-graph edges are static vector(1) labels, not scraped series.
-			if strings.Contains(target.Expr, "vector(1)") && !metricNames.MatchString(target.Expr) {
+	var visit func([]dashPanel)
+	visit = func(panels []dashPanel) {
+		for _, panel := range panels {
+			if ids[panel.ID] {
+				t.Fatal("duplicate panel ID")
+			}
+			ids[panel.ID] = true
+			if len(panel.Panels) > 0 {
+				visit(panel.Panels)
+			}
+			if panel.Type == "row" || panel.Type == "text" {
 				continue
 			}
-			if strings.Contains(target.Expr, "$api_job") {
-				if !strings.Contains(target.Expr, `job=~"$api_job"`) || !strings.Contains(target.Expr, `instance=~"$api_instance"`) {
+			if len(panel.Targets) == 0 {
+				t.Fatal("panel missing query")
+			}
+			for _, target := range panel.Targets {
+				check(target.Expr)
+				// Node-graph edges are static vector(1) labels, not scraped series.
+				if strings.Contains(target.Expr, "vector(1)") && !metricNames.MatchString(target.Expr) {
+					continue
+				}
+				if strings.Contains(target.Expr, "$api_job") {
+					if !strings.Contains(target.Expr, `job=~"$api_job"`) || !strings.Contains(target.Expr, `instance=~"$api_instance"`) {
+						t.Error("query not scoped to selected targets", target.Expr)
+					}
+					continue
+				}
+				// Companion Influx scrape availability for the service availability timeline.
+				if strings.Contains(target.Expr, `up{job="beehive-influxdb"}`) {
+					if !(strings.Contains(target.Expr, "without(instance)") || strings.Contains(target.Expr, "without (instance)") ||
+						strings.Contains(target.Expr, " by(") || strings.Contains(target.Expr, " by (")) {
+						t.Error("influx availability query must drop instance labels", target.Expr)
+					}
+					continue
+				}
+				if !strings.Contains(target.Expr, `job="beehive-hot-to-cold-loader"`) {
+					t.Error("query not scoped to selected targets", target.Expr)
+					continue
+				}
+				hasInstance := strings.Contains(target.Expr, `instance=~"$instance"`)
+				dropsInstance := strings.Contains(target.Expr, "without(instance)") ||
+					strings.Contains(target.Expr, "without (instance)") ||
+					strings.Contains(target.Expr, " by(") ||
+					strings.Contains(target.Expr, " by (")
+				if !hasInstance && !dropsInstance {
 					t.Error("query not scoped to selected targets", target.Expr)
 				}
-				continue
-			}
-			if !strings.Contains(target.Expr, `job="beehive-hot-to-cold-loader"`) {
-				t.Error("query not scoped to selected targets", target.Expr)
-				continue
-			}
-			hasInstance := strings.Contains(target.Expr, `instance=~"$instance"`)
-			dropsInstance := strings.Contains(target.Expr, "without(instance)") ||
-				strings.Contains(target.Expr, "without (instance)") ||
-				strings.Contains(target.Expr, " by(") ||
-				strings.Contains(target.Expr, " by (")
-			if !hasInstance && !dropsInstance {
-				t.Error("query not scoped to selected targets", target.Expr)
 			}
 		}
 	}
+	visit(dashboard.Panels)
 	var rules struct {
 		Groups []struct {
 			Rules []struct{ Alert, Expr, For string } `yaml:"rules"`

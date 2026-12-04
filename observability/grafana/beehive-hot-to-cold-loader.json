@@ -1187,6 +1187,259 @@
         "x": 0,
         "y": 21
       },
+      "id": 136,
+      "title": "Service availability",
+      "type": "row",
+      "panels": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "description": "Prometheus scrape reachability for the hot-to-cold loader and InfluxDB. 1 means the last scrape succeeded; 0 means it failed. Gaps mean the target was unknown for that interval.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "fixedColor": "green",
+                "mode": "fixed"
+              },
+              "custom": {
+                "fillOpacity": 70,
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "insertNulls": false,
+                "lineWidth": 0,
+                "spanNulls": false
+              },
+              "mappings": [
+                {
+                  "options": {
+                    "match": "null",
+                    "result": {
+                      "color": "gray",
+                      "index": 2,
+                      "text": "unknown"
+                    }
+                  },
+                  "type": "special"
+                },
+                {
+                  "options": {
+                    "0": {
+                      "color": "red",
+                      "index": 0,
+                      "text": "down"
+                    },
+                    "1": {
+                      "color": "green",
+                      "index": 1,
+                      "text": "up"
+                    }
+                  },
+                  "type": "value"
+                }
+              ],
+              "noValue": "unknown",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": 0
+                  }
+                ]
+              },
+              "unit": "bool"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 22
+          },
+          "id": 137,
+          "options": {
+            "alignValue": "left",
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "mergeValues": true,
+            "rowHeight": 0.9,
+            "showValue": "auto",
+            "tooltip": {
+              "hideZeros": false,
+              "mode": "single",
+              "sort": "none"
+            }
+          },
+          "pluginVersion": "13.3.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "exemplar": false,
+              "expr": "max without(instance) (up{job=\"beehive-hot-to-cold-loader\"})",
+              "format": "time_series",
+              "instant": false,
+              "legendFormat": "hot-to-cold-loader",
+              "range": true,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "exemplar": false,
+              "expr": "max without(instance) (up{job=\"beehive-influxdb\"})",
+              "format": "time_series",
+              "instant": false,
+              "legendFormat": "influxdb",
+              "range": true,
+              "refId": "B"
+            }
+          ],
+          "title": "Loader and Influx availability",
+          "type": "state-timeline"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "description": "1h rolling count of scrape up\u2192down transitions. A rising line means downs are becoming more frequent.",
+          "fieldConfig": {
+            "defaults": {
+              "color": {
+                "mode": "palette-classic"
+              },
+              "custom": {
+                "axisBorderShow": false,
+                "axisCenteredZero": true,
+                "axisColorMode": "text",
+                "axisLabel": "",
+                "axisPlacement": "auto",
+                "barAlignment": 0,
+                "barWidthFactor": 0.6,
+                "drawStyle": "line",
+                "fillOpacity": 15,
+                "gradientMode": "none",
+                "hideFrom": {
+                  "legend": false,
+                  "tooltip": false,
+                  "viz": false
+                },
+                "insertNulls": false,
+                "lineInterpolation": "linear",
+                "lineWidth": 1,
+                "pointSize": 5,
+                "scaleDistribution": {
+                  "type": "linear"
+                },
+                "showPoints": "never",
+                "showValues": false,
+                "spanNulls": false,
+                "stacking": {
+                  "group": "A",
+                  "mode": "none"
+                },
+                "thresholdsStyle": {
+                  "mode": "off"
+                }
+              },
+              "min": 0,
+              "noValue": "0",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": 0
+                  }
+                ]
+              },
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 24,
+            "x": 0,
+            "y": 30
+          },
+          "id": 138,
+          "options": {
+            "legend": {
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ],
+              "displayMode": "table",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "hideZeros": false,
+              "mode": "multi",
+              "sort": "none"
+            }
+          },
+          "pluginVersion": "13.3.0",
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "exemplar": false,
+              "expr": "sum_over_time((sum without(instance) (clamp_min(-delta(up{job=\"beehive-hot-to-cold-loader\"}[$__rate_interval]), 0)))[1h:])",
+              "format": "time_series",
+              "instant": false,
+              "legendFormat": "hot-to-cold-loader",
+              "range": true,
+              "refId": "A"
+            },
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "${DS_PROMETHEUS}"
+              },
+              "editorMode": "code",
+              "exemplar": false,
+              "expr": "sum_over_time((sum without(instance) (clamp_min(-delta(up{job=\"beehive-influxdb\"}[$__rate_interval]), 0)))[1h:])",
+              "format": "time_series",
+              "instant": false,
+              "legendFormat": "influxdb",
+              "range": true,
+              "refId": "B"
+            }
+          ],
+          "title": "Service down frequency (1h rolling)",
+          "type": "timeseries"
+        }
+      ]
+    },
+    {
+      "collapsed": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
       "id": 114,
       "panels": [
         {
@@ -1251,7 +1504,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 22
+            "y": 23
           },
           "id": 9,
           "options": {
@@ -1321,7 +1574,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 22
+            "y": 23
           },
           "id": 10,
           "options": {
@@ -1420,7 +1673,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 29
+            "y": 30
           },
           "id": 11,
           "options": {
@@ -1516,7 +1769,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 29
+            "y": 30
           },
           "id": 12,
           "options": {
@@ -1611,7 +1864,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 36
+            "y": 37
           },
           "id": 13,
           "options": {
@@ -1654,7 +1907,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 22
+        "y": 23
       },
       "id": 115,
       "panels": [
@@ -1687,7 +1940,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 23
+            "y": 24
           },
           "id": 60,
           "options": {
@@ -1786,7 +2039,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 30
+            "y": 31
           },
           "id": 15,
           "options": {
@@ -1933,7 +2186,7 @@
             "h": 14,
             "w": 12,
             "x": 12,
-            "y": 30
+            "y": 31
           },
           "id": 16,
           "options": {
@@ -2010,7 +2263,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 37
+            "y": 38
           },
           "id": 19,
           "options": {
@@ -2068,7 +2321,7 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 44
+            "y": 45
           },
           "id": 80,
           "options": {
@@ -2196,7 +2449,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 52
+            "y": 53
           },
           "id": 20,
           "options": {
@@ -2295,7 +2548,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 52
+            "y": 53
           },
           "id": 18,
           "options": {
@@ -2356,7 +2609,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 59
+            "y": 60
           },
           "id": 61,
           "options": {
@@ -2403,7 +2656,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 24
       },
       "id": 116,
       "panels": [
@@ -2470,7 +2723,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 24
+            "y": 25
           },
           "id": 24,
           "options": {
@@ -2578,7 +2831,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 24
+            "y": 25
           },
           "id": 23,
           "options": {
@@ -2675,7 +2928,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 31
+            "y": 32
           },
           "id": 26,
           "options": {
@@ -2771,7 +3024,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 31
+            "y": 32
           },
           "id": 25,
           "options": {
@@ -2814,7 +3067,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 24
+        "y": 25
       },
       "id": 117,
       "panels": [
@@ -2847,7 +3100,7 @@
             "h": 7,
             "w": 16,
             "x": 0,
-            "y": 25
+            "y": 26
           },
           "id": 63,
           "options": {
@@ -2911,7 +3164,7 @@
             "h": 10,
             "w": 8,
             "x": 16,
-            "y": 25
+            "y": 26
           },
           "id": 92,
           "options": {
@@ -2986,7 +3239,7 @@
             "h": 7,
             "w": 16,
             "x": 0,
-            "y": 32
+            "y": 33
           },
           "id": 68,
           "options": {
@@ -3050,7 +3303,7 @@
             "h": 11,
             "w": 8,
             "x": 16,
-            "y": 35
+            "y": 36
           },
           "id": 93,
           "options": {
@@ -3125,7 +3378,7 @@
             "h": 7,
             "w": 16,
             "x": 0,
-            "y": 39
+            "y": 40
           },
           "id": 29,
           "options": {
@@ -3172,7 +3425,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 25
+        "y": 26
       },
       "id": 118,
       "panels": [
@@ -3239,7 +3492,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 26
+            "y": 27
           },
           "id": 32,
           "options": {
@@ -3334,7 +3587,7 @@
             "h": 14,
             "w": 12,
             "x": 12,
-            "y": 26
+            "y": 27
           },
           "id": 33,
           "options": {
@@ -3443,7 +3696,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 33
+            "y": 34
           },
           "id": 34,
           "options": {
@@ -3513,7 +3766,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 40
+            "y": 41
           },
           "id": 38,
           "options": {
@@ -3613,7 +3866,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 40
+            "y": 41
           },
           "id": 35,
           "options": {
@@ -3710,7 +3963,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 47
+            "y": 48
           },
           "id": 36,
           "options": {
@@ -3810,7 +4063,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 47
+            "y": 48
           },
           "id": 37,
           "options": {
@@ -3853,7 +4106,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 26
+        "y": 27
       },
       "id": 135,
       "panels": [
@@ -3919,7 +4172,7 @@
             "h": 9,
             "w": 12,
             "x": 0,
-            "y": 27
+            "y": 28
           },
           "id": 40,
           "options": {
@@ -4015,7 +4268,7 @@
             "h": 9,
             "w": 12,
             "x": 12,
-            "y": 27
+            "y": 28
           },
           "id": 41,
           "options": {
@@ -4111,7 +4364,7 @@
             "h": 9,
             "w": 12,
             "x": 0,
-            "y": 36
+            "y": 37
           },
           "id": 42,
           "options": {
@@ -4207,7 +4460,7 @@
             "h": 9,
             "w": 12,
             "x": 12,
-            "y": 36
+            "y": 37
           },
           "id": 43,
           "options": {
@@ -4251,7 +4504,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 27
+        "y": 28
       },
       "id": 120,
       "panels": [
@@ -4315,7 +4568,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 28
+            "y": 29
           },
           "id": 45,
           "options": {
@@ -4417,7 +4670,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 28
+            "y": 29
           },
           "id": 46,
           "options": {
@@ -4515,7 +4768,7 @@
             "h": 7,
             "w": 12,
             "x": 0,
-            "y": 35
+            "y": 36
           },
           "id": 47,
           "options": {
@@ -4613,7 +4866,7 @@
             "h": 7,
             "w": 12,
             "x": 12,
-            "y": 35
+            "y": 36
           },
           "id": 48,
           "options": {
@@ -4655,7 +4908,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 28
+        "y": 29
       },
       "id": 122,
       "title": "Inventory",
@@ -4748,7 +5001,7 @@
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 29
+            "y": 30
           },
           "id": 109,
           "options": {
@@ -4869,7 +5122,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 35
+            "y": 36
           },
           "id": 105,
           "options": {
@@ -4964,7 +5217,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 35
+            "y": 36
           },
           "id": 106,
           "options": {
@@ -5064,7 +5317,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 35
+            "y": 36
           },
           "id": 124,
           "options": {
@@ -5177,7 +5430,7 @@
             "h": 8,
             "w": 8,
             "x": 0,
-            "y": 43
+            "y": 44
           },
           "id": 127,
           "options": {
@@ -5290,7 +5543,7 @@
             "h": 8,
             "w": 8,
             "x": 8,
-            "y": 43
+            "y": 44
           },
           "id": 128,
           "options": {
@@ -5390,7 +5643,7 @@
             "h": 8,
             "w": 8,
             "x": 16,
-            "y": 43
+            "y": 44
           },
           "id": 125,
           "options": {
@@ -5423,9 +5676,7 @@
           "title": "Catalog inventory-pass errors",
           "type": "timeseries"
         }
-      ],
-      "title": "Inventory",
-      "type": "row"
+      ]
     },
     {
       "collapsed": true,
@@ -5433,7 +5684,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 29
+        "y": 30
       },
       "id": 121,
       "panels": [
@@ -5474,7 +5725,7 @@
             "h": 10,
             "w": 8,
             "x": 0,
-            "y": 30
+            "y": 31
           },
           "id": 81,
           "options": {
@@ -5580,7 +5831,7 @@
             "h": 10,
             "w": 8,
             "x": 8,
-            "y": 30
+            "y": 31
           },
           "id": 58,
           "options": {
@@ -5642,7 +5893,7 @@
             "h": 10,
             "w": 8,
             "x": 16,
-            "y": 30
+            "y": 31
           },
           "id": 69,
           "options": {
@@ -5698,7 +5949,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 30
+        "y": 31
       },
       "id": 123,
       "panels": [
@@ -5739,7 +5990,7 @@
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 31
+            "y": 32
           },
           "id": 7,
           "options": {
@@ -5781,7 +6032,7 @@
             "h": 12,
             "w": 12,
             "x": 0,
-            "y": 35
+            "y": 36
           },
           "id": 50,
           "options": {
@@ -5790,7 +6041,7 @@
               "showLineNumbers": false,
               "showMiniMap": false
             },
-            "content": "[beehive-hot-to-cold-loader](https://github.com/waggle-sensor/beehive-hot-to-cold-loader) on GitHub. Metric names and alert rules are in `docs/metrics.md` in that repository.\n\nThe Prometheus datasource is chosen when this dashboard is imported. Loader panels always use job `beehive-hot-to-cold-loader`. **Instance** filters only the Go process resources row. Every other loader panel aggregates across instances so journal and outcome series are not split per pod.\n\n**Mode** applies only to panels whose metric has a mode label. `archive` is a day moving from Influx to the lakehouse. `late` is a correction for a day already behind the frontier.\n\nThe Work in progress node graph shows durable next-step states; two edges leave `ROUTED` — archive deletion versus late completion.\n\n**API job** and **API instance** apply only to the API reader lease renewal row. Those series come from the data API scrape, not from the coordinator.\n\nA missing sample is shown as Unknown. That is not a zero backlog, and it is not proof that the service is down.",
+            "content": "[beehive-hot-to-cold-loader](https://github.com/waggle-sensor/beehive-hot-to-cold-loader) on GitHub. Metric names and alert rules are in `docs/metrics.md` in that repository.\n\nThe Prometheus datasource is chosen when this dashboard is imported. Loader panels always use job `beehive-hot-to-cold-loader`. **Instance** filters only the Go process resources row. Every other loader panel aggregates across instances so journal and outcome series are not split per pod.\n\n**Mode** applies only to panels whose metric has a mode label. `archive` is a day moving from Influx to the lakehouse. `late` is a correction for a day already behind the frontier.\n\nThe Work in progress node graph shows durable next-step states; two edges leave `ROUTED` \u2014 archive deletion versus late completion.\n\n**API job** and **API instance** apply only to the API reader lease renewal row. Those series come from the data API scrape, not from the coordinator.\n\nA missing sample is shown as Unknown. That is not a zero backlog, and it is not proof that the service is down.",
             "mode": "markdown"
           },
           "pluginVersion": "13.3.0",
@@ -5803,7 +6054,7 @@
             "h": 12,
             "w": 12,
             "x": 12,
-            "y": 35
+            "y": 36
           },
           "id": 51,
           "options": {
@@ -5825,7 +6076,7 @@
             "h": 16,
             "w": 24,
             "x": 0,
-            "y": 47
+            "y": 48
           },
           "id": 52,
           "options": {
@@ -5847,7 +6098,7 @@
             "h": 14,
             "w": 24,
             "x": 0,
-            "y": 63
+            "y": 64
           },
           "id": 56,
           "options": {
@@ -5869,7 +6120,7 @@
             "h": 16,
             "w": 24,
             "x": 0,
-            "y": 77
+            "y": 78
           },
           "id": 126,
           "options": {
@@ -5878,7 +6129,7 @@
               "showLineNumbers": false,
               "showMiniMap": false
             },
-            "content": "Inventory gauges are cached from background scheduler passes. Scrapes do not walk disk or Pelican. Full detail: [docs/metrics.md](https://github.com/waggle-sensor/beehive-hot-to-cold-loader/blob/main/docs/metrics.md).\n\n| Panel | What it shows |\n| --- | --- |\n| State directory bytes / objects | Regular files under `--state`. `staging` is `jobs/`; `journal` is `control.db*`; `catalog` is `catalog.db*`; `other` is remaining files. Directories are omitted. |\n| Catalog published bytes / objects | Current Iceberg snapshot data-file total from catalog metadata (`total-files-size` / `total-data-files` when present). This is what the catalog believes is published, not billed Pelican storage. |\n| Inventory last-success age | Time since the last successful pass. **State** turns red after the default **15m** walk interval. **Catalog** turns red after the default **30m** snapshot interval. A long archival step can delay the next pass. Zero last-success is hidden, not a zero-byte lakehouse. Catalog inventory runs only when the catalog is open; coordinate-only mode still walks the state directory. |\n| Inventory errors | Process-local failed passes. They reset on restart. A failed pass keeps the last successful size/count. A missing Iceberg table is not a catalog error. |\n\nCatalog inventory is a cheap reading of live published data files. It is not a Pelican prefix walk and excludes historical snapshots, Iceberg `metadata/` objects, and orphans.\n\n- Pelican `…/data/` can match catalog totals exactly (an audit on 2026-11-30 had zero object-count drift).\n- A whole lakehouse prefix listing is normally larger, because it also holds Iceberg `metadata/` (that audit: about 504 MiB on about 92.5 GiB of current-snapshot data, ~0.5%) and leftover files. **Pelican prefix > catalog snapshot** is expected and is not proof that live data files diverged.\n- The case that can grow large is orphan files under `data/` after snapshots are dropped without object GC. This service does not expire snapshots or collect remote objects.\n\nInventory is observational: do not gate archival, deletion, or grants on a walk. Run a manual Pelican prefix inventory when you care about metadata overhead or orphans.",
+            "content": "Inventory gauges are cached from background scheduler passes. Scrapes do not walk disk or Pelican. Full detail: [docs/metrics.md](https://github.com/waggle-sensor/beehive-hot-to-cold-loader/blob/main/docs/metrics.md).\n\n| Panel | What it shows |\n| --- | --- |\n| State directory bytes / objects | Regular files under `--state`. `staging` is `jobs/`; `journal` is `control.db*`; `catalog` is `catalog.db*`; `other` is remaining files. Directories are omitted. |\n| Catalog published bytes / objects | Current Iceberg snapshot data-file total from catalog metadata (`total-files-size` / `total-data-files` when present). This is what the catalog believes is published, not billed Pelican storage. |\n| Inventory last-success age | Time since the last successful pass. **State** turns red after the default **15m** walk interval. **Catalog** turns red after the default **30m** snapshot interval. A long archival step can delay the next pass. Zero last-success is hidden, not a zero-byte lakehouse. Catalog inventory runs only when the catalog is open; coordinate-only mode still walks the state directory. |\n| Inventory errors | Process-local failed passes. They reset on restart. A failed pass keeps the last successful size/count. A missing Iceberg table is not a catalog error. |\n\nCatalog inventory is a cheap reading of live published data files. It is not a Pelican prefix walk and excludes historical snapshots, Iceberg `metadata/` objects, and orphans.\n\n- Pelican `\u2026/data/` can match catalog totals exactly (an audit on 2026-11-30 had zero object-count drift).\n- A whole lakehouse prefix listing is normally larger, because it also holds Iceberg `metadata/` (that audit: about 504 MiB on about 92.5 GiB of current-snapshot data, ~0.5%) and leftover files. **Pelican prefix > catalog snapshot** is expected and is not proof that live data files diverged.\n- The case that can grow large is orphan files under `data/` after snapshots are dropped without object GC. This service does not expire snapshots or collect remote objects.\n\nInventory is observational: do not gate archival, deletion, or grants on a walk. Run a manual Pelican prefix inventory when you care about metadata overhead or orphans.",
             "mode": "markdown"
           },
           "pluginVersion": "13.3.0",
