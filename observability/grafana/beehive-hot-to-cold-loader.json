@@ -686,6 +686,15 @@
                 }
               },
               "type": "special"
+            },
+            {
+              "options": {
+                "0": {
+                  "color": "gray",
+                  "text": "Unknown"
+                }
+              },
+              "type": "value"
             }
           ],
           "noValue": "Unknown",
@@ -763,6 +772,15 @@
                 }
               },
               "type": "special"
+            },
+            {
+              "options": {
+                "0": {
+                  "color": "gray",
+                  "text": "Unknown"
+                }
+              },
+              "type": "value"
             }
           ],
           "noValue": "Unknown",
