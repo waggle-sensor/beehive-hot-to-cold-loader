@@ -204,18 +204,15 @@ func TestParkedRoutedCleansScratchAndUsesReceiptBeforeDelete(t *testing.T) {
 		t.Fatal(e)
 	}
 	until(t, r, job, "ROUTED")
+	// With deletion disabled, Activate parks immediately and must clear scratch
+	// because ROUTED archive jobs are not stepped again by the scheduler.
 	for _, p := range transient {
-		if _, e := os.Stat(p); e != nil {
-			t.Fatal("straight activation must keep scratch until park", p, e)
+		if _, e := os.Stat(p); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("scratch retained after park at Activate", p, e)
 		}
 	}
 	if e := r.Step(context.Background(), job); !errors.Is(e, ErrWaiting) {
 		t.Fatal(e)
-	}
-	for _, p := range transient {
-		if _, e := os.Stat(p); !errors.Is(e, os.ErrNotExist) {
-			t.Fatal("scratch retained while parked", p, e)
-		}
 	}
 	if _, e := os.Stat(evidence); e != nil {
 		t.Fatal(e)

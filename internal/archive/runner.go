@@ -118,13 +118,31 @@ func (r *Runner) Step(ctx context.Context, job *control.Job) (result error) {
 		e = r.Worker.Verify(ctx, job)
 		next = "REMOTE_VERIFIED"
 	case "REMOTE_VERIFIED":
-		return r.Store.Activate(job)
+		if e = r.Store.Activate(job); e != nil {
+			return e
+		}
+		// With deletion off, the scheduler never steps ROUTED archive jobs again
+		// (Pending skips them; the deletions path is disabled). Clear scratch here
+		// so parked days do not retain export/build artifacts. Same when old
+		// readers would block DELETING: that wait also may not re-enter ROUTED.
+		if !r.DeleteEnabled {
+			return r.cleanup(job)
+		}
+		var readers int
+		readers, e = r.Store.OldReaders(job.Day)
+		if e != nil {
+			return e
+		}
+		if readers > 0 {
+			return r.cleanup(job)
+		}
+		return nil
 	case "ROUTED":
 		if job.Mode == "late" {
 			return r.finish(job)
 		}
 		if !r.DeleteEnabled {
-			// Parked: drop verify scratch so deletion-off does not retain disk.
+			// Idempotent if Activate already cleaned; covers CleanupRouted races.
 			if e = r.cleanup(job); e != nil {
 				return e
 			}

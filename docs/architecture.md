@@ -54,8 +54,8 @@ Only complete UTC days ending at or before `now - hot retention` are eligible. T
 | `RECONCILED` | Materialize expected rows, pack the lakehouse layout, and verify the build. |
 | `BUILT` | Publish files and commit an Iceberg snapshot; recognize an already committed job on retry. |
 | `COMMITTED` | Read back remote objects and perform fresh exact verification. |
-| `REMOTE_VERIFIED` | Activate the snapshot and advance contiguous coverage atomically in the control journal. |
-| `ROUTED` | For an archive job, wait for deletion enablement and old readers. Late jobs finish here without hot deletion. |
+| `REMOTE_VERIFIED` | Activate the snapshot and advance contiguous coverage atomically. If the job will park (deletion off or old readers), clear verify scratch here—parked `ROUTED` archive jobs are not stepped again while deletion stays disabled. |
+| `ROUTED` | For an archive job, wait for deletion enablement and old readers. Parking clears verify scratch; a straight path to deletion keeps locals. Late jobs finish here without hot deletion. |
 | `DELETING` | Reverify the published data on every destructive attempt, then request the hot interval deletion. |
 | `DELETE_REQUESTED` | Query the interval to confirm it is empty; retry through `DELETING` if needed. |
 | `COMPLETE` | Persist completion and clean any remaining eligible local scratch. |
