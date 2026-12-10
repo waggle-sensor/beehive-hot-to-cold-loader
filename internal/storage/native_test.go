@@ -113,6 +113,8 @@ second",value,status,n1,q
 	if job.State != "COMPLETE" || job.Day != "2025-02-28" || !deleted["2025-02-28"] {
 		t.Fatal("empty initial day failed", job.State, deleted)
 	}
+	// Enable indexing after publication has already begun to exercise the initial backfill.
+	w.LatestIndex = true
 	job, e = store.Next(time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC), 720*time.Hour)
 	if e != nil || job == nil {
 		t.Fatal(job, e)
@@ -124,6 +126,17 @@ second",value,status,n1,q
 	}
 	if job.State != "COMPLETE" || !deleted["2025-03-01"] {
 		t.Fatal(job.State, deleted)
+	}
+	indexObject, e := cat.indexObject(job.Metadata)
+	if e != nil {
+		t.Fatal(e)
+	}
+	indexBytes, e := cat.indexIO().readFile(ctx, indexObject)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = checkIndexHeader(indexBytes, job.Metadata, "2025-02-28", "2025-03-02"); e != nil {
+		t.Fatal(e)
 	}
 	// Inspect actual Worker.Build outputs, not only the configuration helper.
 	var expectedProfile, packingProfile PackingProfile

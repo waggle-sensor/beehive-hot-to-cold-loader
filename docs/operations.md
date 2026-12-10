@@ -54,6 +54,45 @@ This resolves that owner's grants offline under the same exclusive process lock;
 
 Late arrivals are durably accepted before broker acknowledgement. Their original nanosecond timestamps are retained. Corrections replace the affected day's files atomically; old snapshots remain readable. Late input before the configured coverage start remains queued pending an explicit coverage/backfill operation; it is not silently dropped or exposed through an unverified historical range. History before the configured start requires a separate explicit backfill; changing the durable start in place is refused.
 
+## Latest-query index
+
+With `HOT_TO_COLD_LATEST_INDEX=true`, the loader writes the index after
+the day's remote verification and before publishing the version hint and
+activating the new snapshot. The first indexed job scans the previously
+published cold history if its index is absent. Later jobs reuse that
+history and replace the job day's keys with keys from the reconciled rows.
+An unsuccessful upload keeps the job in `COMMITTED` for retry.
+
+Given `lakehouse/sage/observations/metadata/<stem>.metadata.json`, the
+index is at `lakehouse/indexes/observations/sage-<stem>.parquet`.
+
+Each ZSTD-compressed Parquet file has one row per distinct
+`(vsn, name, sensor)` key with observations in the covered range. Rows
+are sorted by that key.
+
+| Column | Parquet logical type | Example |
+| --- | --- | --- |
+| `vsn` | `STRING` | `W067` |
+| `name` | `STRING` | `env.temperature` |
+| `sensor` | `STRING` | `es642` |
+| `days` | `LIST<DATE>` | `[2024-05-07, 2024-05-06, 2024-05-05]` |
+
+Each `days` list contains distinct UTC dates in newest-first order.
+The file footer stores the snapshot binding and coverage as key-value metadata.
+
+| Footer key | Value |
+| --- | --- |
+| `sage_index_version` | Index format version, currently `1` |
+| `sage_iceberg_metadata` | Full URL of the pinned Iceberg `.metadata.json` file |
+| `sage_coverage_start` | First covered UTC date, inclusive, in `YYYY-MM-DD` format |
+| `sage_coverage_end` | End of coverage, exclusive, in `YYYY-MM-DD` format |
+
+Iceberg data readers can continue to open the table directly. Clients
+with object-storage access can derive the matching Parquet path from the
+Iceberg metadata filename. Index objects are retained alongside earlier
+snapshots. Any manual cleanup must keep indexes for retained snapshots
+and active read grants.
+
 ## Diagnose stalled work
 
 | Symptom | Check / action |

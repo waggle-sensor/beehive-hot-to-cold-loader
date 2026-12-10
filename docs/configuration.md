@@ -54,6 +54,7 @@ Normalization/base work and fresh exact comparisons use sixteen threads. The bui
 | `--coordinate-only` | `HOT_TO_COLD_COORDINATE_ONLY` | `false` | Serve coordination without starting archival work or deletion |
 | `--writers-coordinated` | `HOT_TO_COLD_WRITERS_COORDINATED` | `false` | Required to archive; attests all selected-bucket writers participate |
 | `--delete-enabled` | `HOT_TO_COLD_DELETE_ENABLED` | `false` | Permit guarded deletion after routing and proofs |
+| `--latest-index` | `HOT_TO_COLD_LATEST_INDEX` | `false` | Publish a standalone Parquet day index for each verified archive snapshot |
 | `--readers-coordinated` | `HOT_TO_COLD_READERS_COORDINATED` | `false` | Required with deletion; attests all readers use managed views |
 | `--write-lease-duration` | `HOT_TO_COLD_WRITE_LEASE_DURATION` | `30m` | Initial/renewed writer lease; positive and at most `24h`; fixed one-minute grace after expiry |
 | `--read-lease-duration` | `HOT_TO_COLD_READ_LEASE_DURATION` | `30m` | Initial/renewed read lease; positive and at most `24h` |

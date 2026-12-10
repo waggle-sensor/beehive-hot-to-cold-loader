@@ -160,7 +160,11 @@ func (p *Pelican) request(ctx context.Context, method, name string, body io.Read
 
 // ReadFile loads a metadata object, capped at 64 MiB.
 func (p *Pelican) ReadFile(name string) ([]byte, error) {
-	resp, e := p.request(context.Background(), "GET", name, nil, 0)
+	return p.readFile(context.Background(), name)
+}
+
+func (p *Pelican) readFile(ctx context.Context, name string) ([]byte, error) {
+	resp, e := p.request(ctx, "GET", name, nil, 0)
 	if e != nil {
 		return nil, e
 	}

@@ -240,7 +240,7 @@ func (r *Runner) cleanup(job *control.Job) error {
 	if filepath.Clean(job.Work) != filepath.Clean(expected) {
 		return errors.New("job staging is outside its private job directory")
 	}
-	names := []string{"export.parquet", "export-dedup.parquet", "export-dedup.parquet.sort.parquet.pending", "influx.parquet", "after-delete.parquet", "export.ndjson", "export-dedup.ndjson", "export-dedup.ndjson.sort.parquet.pending", "influx.ndjson", "expected.parquet", "batch.parquet", "late.ndjson", "after-delete.ndjson"}
+	names := []string{"export.parquet", "export-dedup.parquet", "export-dedup.parquet.sort.parquet.pending", "influx.parquet", "after-delete.parquet", "export.ndjson", "export-dedup.ndjson", "export-dedup.ndjson.sort.parquet.pending", "influx.ndjson", "expected.parquet", "batch.parquet", "late.ndjson", "after-delete.ndjson", "latest-index.parquet", "previous-latest-index.parquet"}
 	for _, remote := range job.Files {
 		base := filepath.Base(remote)
 		if strings.HasPrefix(base, job.ID+"-") && strings.HasSuffix(base, ".parquet") {

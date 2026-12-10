@@ -771,6 +771,13 @@ func (s *Store) Metadata() (string, error) {
 	return m, e
 }
 
+// ArchiveBounds returns the active archive generation's metadata and UTC bounds.
+func (s *Store) ArchiveBounds() (metadata string, start, frontier time.Time, err error) {
+	var first, next int64
+	err = s.DB.QueryRow(`SELECT metadata,start,frontier FROM config WHERE id=1`).Scan(&metadata, &first, &next)
+	return metadata, time.Unix(0, first).UTC(), time.Unix(0, next).UTC(), err
+}
+
 // Status is deliberately aggregate; payloads and tokens are not exposed.
 func (s *Store) Status() (map[string]any, error) {
 	result := map[string]any{}

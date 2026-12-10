@@ -28,6 +28,7 @@ type Worker struct {
 	Catalog                        *Catalog       // the catalog client
 	Bootstrap                      *Pelican       // the Pelican client
 	BootstrapHead, BootstrapBefore string         // the bootstrap head and before
+	LatestIndex                    bool           // publish the snapshot's Parquet day index
 }
 
 // Export writes the engine's line protocol for the job day to local Parquet.
@@ -353,6 +354,11 @@ func (w *Worker) Verify(ctx context.Context, job *control.Job) (err error) {
 		return err
 	}
 	if job.State == "COMMITTED" {
+		if w.LatestIndex {
+			if err = profile.measure("publish_latest_index", func() error { return w.publishLatestIndex(ctx, job, setup) }); err != nil {
+				return err
+			}
+		}
 		if err = profile.measure("publish_hint", func() error { return w.Catalog.PublishHint(ctx, job.Metadata) }); err != nil {
 			return err
 		}

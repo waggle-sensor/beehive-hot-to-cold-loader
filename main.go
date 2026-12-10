@@ -103,6 +103,7 @@ func run() error {
 	profileRetentionText := flag.String("profile-retention", env("HOT_TO_COLD_PROFILE_RETENTION", "720h"), "performance profile retention after completion; 0 disables expiry")
 	profileSteps := flag.Bool("profile-steps", false, "record per-attempt wall/CPU timings and process-lifetime RSS; disabled by default")
 	keepStaging := flag.Bool("keep-staging", false, "retain transient job data after completion for debugging")
+	latestIndex := flag.Bool("latest-index", envBool("HOT_TO_COLD_LATEST_INDEX", false), "publish an immutable Parquet latest index before each managed snapshot")
 	coordinateOnly := flag.Bool("coordinate-only", envBool("HOT_TO_COLD_COORDINATE_ONLY", false), "serve loader/read coordination without fencing, export, publication or deletion")
 	deleteEnabled := flag.Bool("delete-enabled", envBool("HOT_TO_COLD_DELETE_ENABLED", false), "delete verified/routed Influx days; requires fenced deployment")
 	coordinated := flag.Bool("writers-coordinated", envBool("HOT_TO_COLD_WRITERS_COORDINATED", false), "all bucket writers enforce permits and bypass access is restricted")
@@ -258,7 +259,7 @@ func run() error {
 		if e = cat.Init(ctx); e != nil {
 			return e
 		}
-		worker := &storage.Worker{Store: store, Catalog: cat, Duck: duck, Influx: source, BuildThreads: *buildThreads, BuildSortThreads: *buildSortThreads}
+		worker := &storage.Worker{Store: store, Catalog: cat, Duck: duck, Influx: source, BuildThreads: *buildThreads, BuildSortThreads: *buildSortThreads, LatestIndex: *latestIndex}
 		if *bootstrapLakehouse != "" || *bootstrapBefore != "" {
 			if *bootstrapLakehouse == "" || *bootstrapBefore == "" {
 				return errors.New("bootstrap-lakehouse and bootstrap-before are required together")
