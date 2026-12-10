@@ -62,11 +62,7 @@ After every writer for the selected bucket participates in coordination:
 
 This bounds new archive scheduling to March 1; it does not disable recovery or late corrections. Choose coverage dates matching the source history. Use `--coordinate-only` during writer migration. Follow the [deployment guide](docs/deployment.md) before enabling archival or deletion against a real bucket.
 
-The table defaults to `sage.observations`, stored beneath
-`<lakehouse>/sage/observations/`. Configure `COLD_NAMESPACE` and
-`COLD_TABLE_NAME` (or `--namespace` and `--table-name`) to select another
-table, and configure the API with the same values. See
-[configuration](docs/configuration.md#listener-and-persistent-identity).
+The table defaults to `sage.observations`, stored beneath `<lakehouse>/sage/observations/`. Configure `COLD_NAMESPACE` and `COLD_TABLE_NAME` (or `--namespace` and `--table-name`) to select another table, and configure the API with the same values. See [configuration](docs/configuration.md#listener-and-persistent-identity).
 
 **Deletion is off by default.** Enabling it requires `--delete-enabled` and `--readers-coordinated` alongside coordinated writers. Keep Influx bucket retention unlimited so unverified age-based expiration cannot bypass the service. Use one active instance and one persistent state/catalog per lakehouse. Never use `/node-data` or an existing demo lakehouse as the writable destination.
 
@@ -87,6 +83,4 @@ The [Grafana dashboard](observability/grafana/beehive-hot-to-cold-loader.json) c
 
 This service was promoted from `sage-data-rework/archive-exporter`. Additional Design decisions and measured results remain in [plan 12](https://github.com/seanshahkarami/sage-data-rework/blob/main/plans/12_dynamic_archival_service.md). Historical saved runs retain their original locations; new service runs use this repository's state directory. See [validation tooling](testing/README.md) for workspace dependencies and fixture preparation.
 
-Online state backup and fail-closed disaster recovery are documented in
-[backup and recovery](docs/backup-recovery.md). The scheduled CronJob remains
-suspended until the isolated `testing/live/run.py --backup` drill passes.
+Online state backup and fail-closed disaster recovery are documented in [backup and recovery](docs/backup-recovery.md). The scheduled CronJob remains suspended until the isolated `testing/live/run.py --backup` drill passes.

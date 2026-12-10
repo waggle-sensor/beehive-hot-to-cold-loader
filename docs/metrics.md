@@ -131,8 +131,4 @@ The matching API emits `hot_to_cold_read_renewals_total{outcome}` and `hot_to_co
 
 ## Online state backup
 
-Blocked-write counts do not mean lost broker messages. Latest status/success is
-stored on the separate scratch volume; restoration outcomes are recorded in the
-offline recovery approval report. Read failures/renewal errors should remain
-zero during backup. See [backup and recovery](backup-recovery.md) for alerts and
-qualification limits.
+Blocked-write counts do not mean lost broker messages. Latest status/success is stored on the separate scratch volume; restoration outcomes are recorded in the offline recovery approval report. Read failures/renewal errors should remain zero during backup. See [backup and recovery](backup-recovery.md) for alerts and qualification limits.
