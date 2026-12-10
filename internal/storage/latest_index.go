@@ -101,6 +101,9 @@ func (w *Worker) publishLatestIndex(ctx context.Context, job *control.Job, setup
 			return err
 		}
 		data, err := objects.readFile(ctx, parent)
+		if err == nil {
+			err = checkIndexHeader(data, previous, startDate, previousEnd)
+		}
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			// The pinned active snapshot covers the existing cold range.
@@ -112,15 +115,12 @@ func (w *Worker) publishLatestIndex(ctx context.Context, job *control.Job, setup
 		case err != nil:
 			return err
 		default:
-			if err = checkIndexHeader(data, previous, startDate, previousEnd); err != nil {
-				return err
-			}
 			local := filepath.Join(job.Work, "previous-latest-index.parquet")
 			if err = os.WriteFile(local, data, 0600); err != nil {
 				return err
 			}
-			presence += " UNION ALL SELECT vsn,name,sensor,day FROM (" +
-				"SELECT vsn,name,sensor,unnest(days) AS day FROM (" + Parquet([]string{local}) +
+			presence += " UNION ALL SELECT vsn,name,sensor,plugin,day FROM (" +
+				"SELECT vsn,name,sensor,plugin,unnest(days) AS day FROM (" + Parquet([]string{local}) +
 				")) WHERE day <> DATE " + Q(job.Day)
 		}
 	}
@@ -134,16 +134,16 @@ func (w *Worker) publishLatestIndex(ctx context.Context, job *control.Job, setup
 
 // dayPresence projects only the columns that determine membership.
 func dayPresence(source, condition string) string {
-	return "SELECT DISTINCT vsn,name,meta['sensor'] AS sensor,CAST(time AS DATE) AS day FROM (" +
-		source + ") WHERE " + condition + " AND vsn <> '' AND name <> '' AND meta['sensor'] <> ''"
+	return "SELECT DISTINCT vsn,name,meta['sensor'] AS sensor,plugin,CAST(time AS DATE) AS day FROM (" +
+		source + ") WHERE " + condition
 }
 
 // writeLatestIndex writes ordered, grouped UTC dates and the snapshot binding.
 func (d DuckDB) writeLatestIndex(ctx context.Context, setup, presence, output, metadata, start, end string) error {
 	query := `
 COPY (
-    SELECT vsn,name,sensor,list(day ORDER BY day DESC) AS days
-    FROM (` + presence + `) GROUP BY vsn,name,sensor ORDER BY vsn,name,sensor
+    SELECT vsn,name,sensor,plugin,list(day ORDER BY day DESC) AS days
+    FROM (` + presence + `) GROUP BY vsn,name,sensor,plugin ORDER BY vsn,name,sensor,plugin
 ) TO ` + Q(output) + ` (FORMAT PARQUET, COMPRESSION ZSTD, KV_METADATA {
     sage_index_version: ` + Q(latestIndexVersion) + `,
     sage_iceberg_metadata: ` + Q(metadata) + `,

@@ -67,7 +67,7 @@ Given `lakehouse/sage/observations/metadata/<stem>.metadata.json`, the
 index is at `lakehouse/indexes/observations/sage-<stem>.parquet`.
 
 Each ZSTD-compressed Parquet file has one row per distinct
-`(vsn, name, sensor)` key with observations in the covered range. Rows
+`(vsn, name, sensor, plugin)` key with observations in the covered range. Rows
 are sorted by that key.
 
 | Column | Parquet logical type | Example |
@@ -75,9 +75,13 @@ are sorted by that key.
 | `vsn` | `STRING` | `W067` |
 | `name` | `STRING` | `env.temperature` |
 | `sensor` | `STRING` | `es642` |
+| `plugin` | `STRING` | App identifier, such as `registry.example/app:1` |
 | `days` | `LIST<DATE>` | `[2024-05-07, 2024-05-06, 2024-05-05]` |
 
 Each `days` list contains distinct UTC dates in newest-first order.
+Missing key values are stored as SQL `NULL`. Beehive loads the file into
+DuckDB and selects distinct candidate dates using the request's exact
+filters. An omitted filter leaves that field unrestricted.
 The file footer stores the snapshot binding and coverage as key-value metadata.
 
 | Footer key | Value |
