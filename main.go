@@ -104,6 +104,7 @@ func run() error {
 	profileSteps := flag.Bool("profile-steps", false, "record per-attempt wall/CPU timings and process-lifetime RSS; disabled by default")
 	keepStaging := flag.Bool("keep-staging", false, "retain transient job data after completion for debugging")
 	latestIndex := flag.Bool("latest-index", envBool("HOT_TO_COLD_LATEST_INDEX", false), "publish an immutable Parquet latest index before each managed snapshot")
+	reconcileOverlap := flag.Bool("reconcile-overlap", envBool("HOT_TO_COLD_RECONCILE_OVERLAP", false), "overlap export normalization with the independent Influx query")
 	coordinateOnly := flag.Bool("coordinate-only", envBool("HOT_TO_COLD_COORDINATE_ONLY", false), "serve loader/read coordination without fencing, export, publication or deletion")
 	deleteEnabled := flag.Bool("delete-enabled", envBool("HOT_TO_COLD_DELETE_ENABLED", false), "delete verified/routed Influx days; requires fenced deployment")
 	coordinated := flag.Bool("writers-coordinated", envBool("HOT_TO_COLD_WRITERS_COORDINATED", false), "all bucket writers enforce permits and bypass access is restricted")
@@ -259,7 +260,7 @@ func run() error {
 		if e = cat.Init(ctx); e != nil {
 			return e
 		}
-		worker := &storage.Worker{Store: store, Catalog: cat, Duck: duck, Influx: source, BuildThreads: *buildThreads, BuildSortThreads: *buildSortThreads, LatestIndex: *latestIndex}
+		worker := &storage.Worker{Store: store, Catalog: cat, Duck: duck, Influx: source, BuildThreads: *buildThreads, BuildSortThreads: *buildSortThreads, LatestIndex: *latestIndex, ReconcileOverlap: *reconcileOverlap}
 		if *bootstrapLakehouse != "" || *bootstrapBefore != "" {
 			if *bootstrapLakehouse == "" || *bootstrapBefore == "" {
 				return errors.New("bootstrap-lakehouse and bootstrap-before are required together")

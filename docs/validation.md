@@ -38,6 +38,21 @@ SAGE_ARCHIVE_SCALE_DIR="$PWD/state/export-scale-2m-$(date +%s)" \
 
 Repeat with 20 million and approximately 140 million unique points, each in a fresh directory and test process. Ten percent of identities have an overwrite; reversed timestamps exercise partitioned sorting and chronological merging. Every retained record is checked. `export-scale.json` records elapsed times, separate Go/largest-child peak RSS, the last native sort's profile buffers/spill and sampled staging file bytes. The profile is not a maximum across all partitions; process RSS and staging sampling cover the complete normalization. RSS values are not a simultaneous combined peak; staging sampling can miss short-lived or unlinked files. A reported cgroup peak covers the container's lifetime; use a fresh container to interpret it as this run's peak. These measurements cover export parsing/normalization, not live `influxd`, full reconciliation, packing or remote verification. Run the matching-engine and native lifecycle gates too.
 
+### Reconciliation overlap
+
+By default, the loader normalizes the completed engine export and then queries InfluxDB for the same fenced UTC day. Set `HOT_TO_COLD_RECONCILE_OVERLAP=true` or pass `--reconcile-overlap=true` to run these two steps concurrently after the engine export finishes.
+
+- Normalization keeps the newest replayed record for each observation identity and writes `export-dedup.parquet`.
+- The independent Influx read makes the same 24 hourly Flux requests, one at a time, and stages the query-visible observations in `influx.parquet`.
+
+The loader waits for both inputs, then compares the complete sets of records, including duplicate counts, with the existing exact comparison. Only a match lets the job advance to packing. If either branch fails, the loader cancels the other branch and waits for it to exit before returning the error. The day stays fenced under the existing retry rules.
+
+Overlap lets local normalization proceed while Influx serves the query. Sequential input preparation takes the sum of the two step times. With enough capacity for both steps to run concurrently, preparation can finish close to the duration of the slower step. They share CPU, memory, and staging I/O, so the gain depends on the workload and available capacity.
+
+In one isolated InfluxDB 2.7.7 A/B with **10,002,046 observations** from a complete historical day, reconciliation fell from **48.62 s to 29.65 s (39%)**, and time from archiver startup through routing fell from **125.76 s to 101.60 s (19%)**. Both runs matched the complete source day. Peak archiver container memory rose from **3.60 GiB to 3.78 GiB**. A production day with a larger export or a busier Influx instance can have different gains and memory needs.
+
+In `operation-reconcile-*.json`, `reconcile_inputs_overlap` records the elapsed time for both steps together. `parallel_wall_seconds` records the wall time for each branch, including their shared time. Use the combined elapsed time when comparing runs and check archiver and Influx memory peaks alongside latency. See the [full-day capacity guide](../testing/capacity/README.md).
+
 ### Bounded exact verification and disk guards
 
 All production `DuckDB.Equal` callers (source reconciliation, batch/build checks, remote readback and pre-deletion re-verification) now stage canonical primitive Parquet records locally. Each source is counted and canonicalized, with complete nanosecond time, name, sorted full tags, native VARIANT kind and JSON value. A hash of the full record routes rows into 16 private scratch partitions. Large partitions are refined using the next four hash bits until each comparison has at most 1,000,000 rows per side. Both directions of `EXCEPT ALL` still compare actual records and duplicate multiplicities. Matching hashes/counts alone never pass verification. If a partition still exceeds the cap after all 64 hash bits, verification fails closed with a capacity error. These scratch partitions do not change the published daily lakehouse layout.

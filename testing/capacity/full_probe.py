@@ -212,10 +212,15 @@ def strings():
 def source():
     lakehouse=os.environ["SOURCE_LAKEHOUSE"]
     if lakehouse==os.environ["LAKEHOUSE"]:raise ValueError("source must remain separate/read-only")
-    raw,_=base.call(lakehouse+base.table_path()+"/metadata/version-hint.text",headers={"Authorization":"Bearer "+auth(lakehouse)})
-    stem=raw.decode().strip()
-    if not re.fullmatch(r"[A-Za-z0-9_-]+",stem):raise ValueError("unsafe source version hint")
-    metadata=lakehouse+base.table_path()+"/metadata/"+stem+".metadata.json"
+    prefix=lakehouse+base.table_path()+"/metadata/"
+    metadata=os.environ.get("SOURCE_METADATA")
+    if metadata:
+        if not re.fullmatch(re.escape(prefix)+r"[A-Za-z0-9_-]+\.metadata\.json",metadata):raise ValueError("unsafe pinned source metadata")
+    else:
+        raw,_=base.call(prefix+"version-hint.text",headers={"Authorization":"Bearer "+auth(lakehouse)})
+        stem=raw.decode().strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+",stem):raise ValueError("unsafe source version hint")
+        metadata=prefix+stem+".metadata.json"
     # Native type labels are calibrated against DuckDB itself, never guessed.
     cases=" ".join("WHEN variant_typeof(value)=variant_typeof("+literal+"::VARIANT) THEN "+base.sqlquote(kind)
         for literal,kind in (("0::DOUBLE","float"),("0::BIGINT","int"),("0::UBIGINT","uint"),("false","bool"),("''::VARCHAR","string")))
@@ -344,6 +349,8 @@ def operation_reports(value, predelete=False):
                    key=lambda record:record['started_at'])
     required={('reconcile','EXPORTED'):['normalization','influx_extraction','exact_comparison'],
               ('verify','COMMITTED'):['object_readback','read_setup','exact_comparison','publish_hint','verification_journal']}
+    if os.environ.get("RECONCILE_OVERLAP")=="true":
+        required[('reconcile','EXPORTED')]=['reconcile_inputs_overlap','exact_comparison']
     if predelete:
         required.update({('verify_receipt','DELETING'):['load_receipt','remote_digests','verification_journal'],
                          ('delete','DELETING'):['source_validation','delete_request']})
@@ -547,7 +554,9 @@ def complete():
 
 def summary():
     value=job();profiles=sorted((json.loads(path.read_text()) for path in Path(value['work']).glob('step-*.json')),key=lambda record:record['started_at'])
-    required={'EXPORTING','EXPORTED','RECONCILED','BUILT','COMMITTED','REMOTE_VERIFIED','DELETING','DELETE_REQUESTED'}
+    routing_only=os.environ.get("ROUTING_ONLY")=="true"
+    required={'EXPORTING','EXPORTED','RECONCILED','BUILT','COMMITTED','REMOTE_VERIFIED'}
+    if not routing_only:required.update({'DELETING','DELETE_REQUESTED'})
     success={r['state_before'] for r in profiles if not r['operation_failed']}
     if required-success:raise AssertionError('missing exact stage profiles: '+str(required-success))
     if not all(r['usage_available'] for r in profiles):raise AssertionError('missing process resource data')
@@ -555,9 +564,9 @@ def summary():
     for r in profiles:
         state=r['state_before'];entry=totals.setdefault(state,{'seconds_all_attempts':0,'attempts':0,'failed_attempts':0})
         entry['seconds_all_attempts']+=r['elapsed_seconds'];entry['attempts']+=1;entry['failed_attempts']+=int(r['operation_failed'])
-    status=base.wait('all full-day grants and work drained',base.clean_status)
+    status=base.coord('/v1/status') if routing_only else base.wait('all full-day grants and work drained',base.clean_status)
     verification=base.load('verify');routed_report=base.load('routed');uploaded=routed_report['data_file_bytes']
-    operations=operation_reports(value,predelete=True)
+    operations=operation_reports(value,predelete=not routing_only)
     # Source upload size comes from the durable build manifest's object URLs and
     # SHA reports; local files have intentionally been cleaned after completion.
     return {'operations':operations,'build':routed_report['build'],'rows':verification['rows'],'status':status,'full_source_multiset_equal':True,'stages':totals,'attempt_profiles':profiles,

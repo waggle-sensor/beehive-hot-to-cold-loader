@@ -29,6 +29,7 @@ type Worker struct {
 	Bootstrap                      *Pelican       // the Pelican client
 	BootstrapHead, BootstrapBefore string         // the bootstrap head and before
 	LatestIndex                    bool           // publish the snapshot's Parquet day index
+	ReconcileOverlap               bool           // overlap normalization and Influx extraction
 }
 
 // Export writes the engine's line protocol for the job day to local Parquet.
@@ -46,18 +47,49 @@ func (w *Worker) Reconcile(ctx context.Context, job *control.Job) (err error) {
 	defer func() { profile.finish(job.Work, err) }()
 	comparison := w.comparisonDuck()
 	normalized := filepath.Join(job.Work, normalizedExportName)
-	err = profile.measure("normalization", func() error {
+	normalize := func(ctx context.Context) error {
 		stats, e := w.Duck.DeduplicateExport(ctx, filepath.Join(job.Work, "export.parquet"), normalized)
 		if e != nil {
 			return e
 		}
 		return writeJSON(filepath.Join(job.Work, "export-dedup.json"), stats)
-	})
-	if err != nil {
-		return err
 	}
 	query := filepath.Join(job.Work, "influx.parquet")
-	if err = profile.measure("influx_extraction", func() error { return w.Influx.Query(ctx, job.Day, query) }); err != nil {
+	extract := func(ctx context.Context) error { return w.Influx.Query(ctx, job.Day, query) }
+	if w.ReconcileOverlap {
+		var normalization, influxRead time.Duration
+		err = profile.measure("reconcile_inputs_overlap", func() error {
+			ctx, cancel := context.WithCancelCause(ctx)
+			defer cancel(nil)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				began := time.Now()
+				e := normalize(ctx)
+				normalization = time.Since(began)
+				if e != nil {
+					cancel(e)
+				}
+			}()
+			began := time.Now()
+			e := extract(ctx)
+			influxRead = time.Since(began)
+			if e != nil {
+				cancel(e)
+			}
+			<-done
+			return context.Cause(ctx)
+		})
+		profile.Steps[len(profile.Steps)-1].ParallelWallSeconds = map[string]float64{
+			"normalization": normalization.Seconds(), "influx_extraction": influxRead.Seconds(),
+		}
+	} else {
+		err = profile.measure("normalization", func() error { return normalize(ctx) })
+		if err == nil {
+			err = profile.measure("influx_extraction", func() error { return extract(ctx) })
+		}
+	}
+	if err != nil {
 		return err
 	}
 	err = profile.compare(comparison, "exact_comparison", func(duck DuckDB) error {

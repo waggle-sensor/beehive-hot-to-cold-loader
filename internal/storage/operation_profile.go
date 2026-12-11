@@ -17,29 +17,30 @@ import (
 
 // operationStep is a step in an operation profile.
 type operationStep struct {
-	Name            string             `json:"name"` // the name of the step
-	Seconds         float64            `json:"seconds"` // the seconds of the step
-	Failed          bool               `json:"failed"` // whether the step failed
-	UsageAvailable  bool               `json:"usage_available"` // whether usage is available
-	SelfCPUSeconds  float64            `json:"self_cpu_seconds"` // the CPU seconds of the step
-	ChildCPUSeconds float64            `json:"child_cpu_seconds"` // the CPU seconds of the step
-	Comparison      *ComparisonProfile `json:"comparison,omitempty"` // the comparison profile of the step
+	Name                string             `json:"name"`                            // the name of the step
+	Seconds             float64            `json:"seconds"`                         // the seconds of the step
+	Failed              bool               `json:"failed"`                          // whether the step failed
+	UsageAvailable      bool               `json:"usage_available"`                 // whether usage is available
+	SelfCPUSeconds      float64            `json:"self_cpu_seconds"`                // the CPU seconds of the step
+	ChildCPUSeconds     float64            `json:"child_cpu_seconds"`               // the CPU seconds of the step
+	Comparison          *ComparisonProfile `json:"comparison,omitempty"`            // the comparison profile of the step
+	ParallelWallSeconds map[string]float64 `json:"parallel_wall_seconds,omitempty"` // overlapping branch timings
 }
 
 // operationProfile is a profile of an operation.
 type operationProfile struct {
-	Job       string    `json:"job"` // the job of the profile
-	Day       string    `json:"day"` // the day of the profile
-	State     string    `json:"state"` // the state of the profile
-	Operation string    `json:"operation"` // the operation of the profile
-	StartedAt time.Time `json:"started_at"` // the started at time of the profile
-	Threads      int             `json:"threads"` // the threads of the profile
-	Memory       string          `json:"memory"` // the memory of the profile
-	Passed       bool            `json:"passed"` // whether the profile passed
+	Job          string          `json:"job"`           // the job of the profile
+	Day          string          `json:"day"`           // the day of the profile
+	State        string          `json:"state"`         // the state of the profile
+	Operation    string          `json:"operation"`     // the operation of the profile
+	StartedAt    time.Time       `json:"started_at"`    // the started at time of the profile
+	Threads      int             `json:"threads"`       // the threads of the profile
+	Memory       string          `json:"memory"`        // the memory of the profile
+	Passed       bool            `json:"passed"`        // whether the profile passed
 	TotalSeconds float64         `json:"total_seconds"` // the total seconds of the profile
-	Steps        []operationStep `json:"steps"` // the steps of the profile
-	CPUScope     string          `json:"cpu_scope"` // the CPU scope of the profile
-	began        time.Time // the began time of the profile
+	Steps        []operationStep `json:"steps"`         // the steps of the profile
+	CPUScope     string          `json:"cpu_scope"`     // the CPU scope of the profile
+	began        time.Time       // the began time of the profile
 }
 
 // newOperationProfile starts a report for this job state and DuckDB session.

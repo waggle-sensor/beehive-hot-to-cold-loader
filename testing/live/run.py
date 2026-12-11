@@ -114,7 +114,7 @@ def prepare(args):
         shutil.copy2(source, root / "probe-build" / name)
     shutil.copy2(HERE / "compose.yml", root / "compose.yml")
     images = {}
-    supplied = (args.archiver_image, args.api_image, args.loader_image)
+    supplied = tuple(getattr(args, f"{name}_image", None) for name in ("archiver", "api", "loader"))
     if any(supplied):
         if not all(supplied):
             raise ValueError("pin the archiver, API, and loader images together")

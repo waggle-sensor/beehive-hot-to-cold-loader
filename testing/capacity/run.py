@@ -30,10 +30,20 @@ def source_url(text):
     return text
 
 
+def source_metadata(lakehouse, value):
+    import re
+    if value and not re.fullmatch(re.escape(lakehouse) + r"/sage/observations/metadata/[A-Za-z0-9_-]+\.metadata\.json", value):
+        raise ValueError("source metadata must be an immutable metadata file under the read-only source table")
+    return value
+
+
 def prepare(args):
     day=date.fromisoformat(args.day)
     if day.isoformat()!=args.day:raise ValueError("canonical UTC day required")
     source_url(args.source_lakehouse)
+    pinned = source_metadata(args.source_lakehouse, getattr(args, "source_metadata", ""))
+    overlap = getattr(args, "reconcile_overlap", False)
+    routing_only = getattr(args, "routing_only", False)
     root=live.prepare(args)
     for name in ("full_probe.py","encoding.py"):
         shutil.copy2(HERE/name,root/"probe-build"/name)
@@ -43,16 +53,20 @@ def prepare(args):
     config=json.loads((root/"private-config.json").read_text())
     config.update(SOURCE_LAKEHOUSE=args.source_lakehouse,SOURCE_DAY=args.day,HOT_TO_COLD_BEFORE=(day+timedelta(days=1)).isoformat(),
         NATIVE_MEMORY=args.duckdb_memory,DAY_TIMEOUT=str(args.timeout),MAX_PROBE_ROWS="5000",MIN_FREE_GIB=str(args.min_free_gib),MIN_AVAILABLE_GIB=str(args.min_available_gib),
-        EXPECTED_ROWS=str(args.expected_rows if args.expected_rows is not None else 0))
+        EXPECTED_ROWS=str(args.expected_rows if args.expected_rows is not None else 0),
+        SOURCE_METADATA=pinned, RECONCILE_OVERLAP=str(overlap).lower(), ROUTING_ONLY=str(routing_only).lower())
     if config["SOURCE_LAKEHOUSE"]==config["LAKEHOUSE"]:raise ValueError("source must differ from destination")
     live.save(root/"private-config.json",config)
     command=["--state=/state","--lakehouse=${LAKEHOUSE}","--archive-start=${SOURCE_DAY}","--archive-before=${HOT_TO_COLD_BEFORE}",
         "--influx-url=http://influx:8086","--bucket=waggle","--org=waggle","--bucket-id=${BUCKET_ID:-not-yet-discovered}",
         "--engine-path=/influx/engine","--interval=1s","--late-interval=1s","--duckdb-memory=${NATIVE_MEMORY}",
         "--duckdb-build-threads=16","--duckdb-build-sort-threads=2",
+        "--reconcile-overlap=${RECONCILE_OVERLAP:-false}",
         "--writers-coordinated=true","--readers-coordinated=true","--coordinate-only=${COORDINATE_ONLY:-true}",
         "--delete-enabled=${DELETE_ENABLED:-false}","--profile-steps=true"]
     extra={key:"${"+key+"}" for key in ("SOURCE_LAKEHOUSE","SOURCE_DAY","NATIVE_MEMORY","DAY_TIMEOUT","MAX_PROBE_ROWS","MIN_FREE_GIB","MIN_AVAILABLE_GIB","EXPECTED_ROWS")}
+    extra.update(SOURCE_METADATA="${SOURCE_METADATA:-}", RECONCILE_OVERLAP="${RECONCILE_OVERLAP:-false}",
+                 ROUTING_ONLY="${ROUTING_ONLY:-false}")
     override={"services":{
         "influx":{"mem_limit":args.influx_memory},
         "archiver":{"command":command,"mem_limit":args.archiver_memory,"volumes":["${LIVE_ROOT}/reports:/bench:ro"]},
@@ -63,6 +77,7 @@ def prepare(args):
         limits={"influx":args.influx_memory,"archiver":args.archiver_memory,"probe":args.probe_memory,"duckdb":args.duckdb_memory},
         measurement="small string HTTP round-trip only; no capacity result" if args.strings_only else "real-day archival, excluding source extraction/seeding and bounded API probes")
     manifest["source_sha256"]["probe-build"]=live.tree_hash(root/"probe-build")
+    manifest.update(reconcile_overlap=overlap, routing_only=routing_only, source_metadata=pinned)
     live.save(root/"run.json",manifest)
     return root
 
@@ -72,6 +87,7 @@ class Run(live.Run):
         super().__init__(root)
         if self.manifest.get("kind") not in ("full-day","string-roundtrip"):raise ValueError("not a capacity/string-check preparation")
         source_url(self.config["SOURCE_LAKEHOUSE"])
+        source_metadata(self.config["SOURCE_LAKEHOUSE"], self.config.get("SOURCE_METADATA", ""))
         if self.config["SOURCE_LAKEHOUSE"]==self.config["LAKEHOUSE"]:raise ValueError("source/destination overlap")
         self.command.extend(["--file",str(self.root/"compose.capacity.json")])
 
@@ -113,7 +129,8 @@ class Run(live.Run):
         try:
             self.phase("building")
             self.compose("config","--quiet")
-            services=["probe"] if self.manifest["kind"]=="string-roundtrip" else ["archiver","api","probe"]
+            routing_only=self.manifest.get("routing_only",False)
+            services=["probe"] if self.manifest["kind"]=="string-roundtrip" else ["archiver","probe"] if routing_only else ["archiver","api","probe"]
             self.compose("build",*services)
             started=True
             self.compose("up","-d","--wait","influx")
@@ -134,14 +151,15 @@ class Run(live.Run):
             self.manifest["archive_to_routed_seconds"]=time.monotonic()-began
             self.manifest["archive_to_routed_scope"]="includes restart, startup/readiness and polling; exact worker attempts are reported separately"
             self.probe("verify")
-            self.compose("up","-d","--no-deps","api")
-            self.probe("api-ready")
-            self.probe("api")
-            # Preserve the outgoing cgroup peak before container replacement.
-            monitor.sample()
-            self.archiver(coordinate=False,deletion=True)
-            self.probe("complete")
-            self.probe("api")
+            if not routing_only:
+                self.compose("up","-d","--no-deps","api")
+                self.probe("api-ready")
+                self.probe("api")
+                # Preserve the outgoing cgroup peak before container replacement.
+                monitor.sample()
+                self.archiver(coordinate=False,deletion=True)
+                self.probe("complete")
+                self.probe("api")
             self.probe("summary")
             monitor.close();monitor=None
             resources=json.loads((self.root/"reports/resources.json").read_text())
@@ -173,6 +191,9 @@ def main():
     p.add_argument("--prepare-only",action="store_true");p.add_argument("--prepared",type=Path);p.add_argument("--stop",type=Path)
     p.add_argument("--strings-only",action="store_true",help="small isolated Influx string round-trip; no historical scan or archival")
     p.add_argument("--run-dir",type=Path);p.add_argument("--day",default="2025-03-01");p.add_argument("--source-lakehouse",help="audited read-only source URL ending in /lakehouse; required for preparation")
+    p.add_argument("--source-metadata",default="",help="immutable metadata URL shared across benchmark arms")
+    p.add_argument("--reconcile-overlap",action="store_true",help="overlap normalization with the real Influx query")
+    p.add_argument("--routing-only",action="store_true",help="measure through verified routing without starting API or deleting fixture data")
     p.add_argument("--origin",default="https://nrdstor.nationalresearchplatform.org:8443/sage")
     p.add_argument("--pelican-key",type=Path,default=live.WORKSPACE/"honeyhouse-config/applications/waggle-access/pelican/issuer-key.pem")
     p.add_argument("--duckdb",type=Path,default=live.ARCHIVER/"bin/duckdb")
@@ -184,7 +205,7 @@ def main():
     args=p.parse_args()
     if args.expected_rows is not None and args.expected_rows<1:p.error("positive expected row count required")
     if min(args.min_free_gib,args.min_available_gib,args.timeout)<1:p.error("positive resource floors/deadline required")
-    if args.prepared and (args.prepare_only or args.run_dir or args.strings_only):p.error("prepared run cannot be combined with preparation flags; its saved kind determines execution scope")
+    if args.prepared and (args.prepare_only or args.run_dir or args.strings_only or args.source_metadata or args.reconcile_overlap or args.routing_only):p.error("prepared run cannot be combined with preparation flags; its saved kind determines execution scope")
     if args.stop:
         value=Run(args.stop);value.compose("stop");value.stop_probes();return
     if not args.prepared and not args.source_lakehouse:p.error("--source-lakehouse is required when preparing a new run")

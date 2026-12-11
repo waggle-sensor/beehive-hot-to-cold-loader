@@ -115,6 +115,7 @@ second",value,status,n1,q
 	}
 	// Exercise the initial backfill after the archive has already begun publishing.
 	w.LatestIndex = true
+	w.ReconcileOverlap = true
 	job, e = store.Next(time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC), 720*time.Hour)
 	if e != nil || job == nil {
 		t.Fatal(job, e)

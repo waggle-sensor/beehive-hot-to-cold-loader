@@ -37,6 +37,7 @@ Bucket, lakehouse, and coverage start are bound to the control journal. Source b
 | `--duckdb` | `DUCKDB_BINARY` | `duckdb`; version 2.0.x with required extensions |
 | `--duckdb-memory` | `DUCKDB_MEMORY` | `3GB`; native buffer limit, not total RSS |
 | `--duckdb-build-threads` | — | `16`; valid range 1–256 |
+| `--reconcile-overlap` | `HOT_TO_COLD_RECONCILE_OVERLAP` | `false`; run normalization and the independent Influx read concurrently for one fenced day. See [reconciliation overlap](validation.md#reconciliation-overlap). |
 | `--duckdb-build-sort-threads` | — | `2`; valid range 1–256 |
 | `--pelican-key` | `PELICAN_KEY_PATH` | ES256 PEM signing key required for archival |
 
