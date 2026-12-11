@@ -30,10 +30,12 @@ type Worker struct {
 	BootstrapHead, BootstrapBefore string         // the bootstrap head and before
 	LatestIndex                    bool           // publish the snapshot's Parquet day index
 	ReconcileOverlap               bool           // overlap normalization and Influx extraction
+	ReconcileReuseExport           bool           // reuse the fenced export after transient Flux failures
 }
 
 // Export writes the engine's line protocol for the job day to local Parquet.
 func (w *Worker) Export(ctx context.Context, job *control.Job) error {
+	job.ReconcileRetry = nil
 	if e := w.Influx.ValidateSource(ctx); e != nil {
 		return e
 	}
@@ -46,14 +48,22 @@ func (w *Worker) Reconcile(ctx context.Context, job *control.Job) (err error) {
 	profile := newOperationProfile(job, "reconcile", w.Duck)
 	defer func() { profile.finish(job.Work, err) }()
 	comparison := w.comparisonDuck()
-	normalized := filepath.Join(job.Work, normalizedExportName)
-	normalize := func(ctx context.Context) error {
-		stats, e := w.Duck.DeduplicateExport(ctx, filepath.Join(job.Work, "export.parquet"), normalized)
-		if e != nil {
-			return e
-		}
-		return writeJSON(filepath.Join(job.Work, "export-dedup.json"), stats)
+	inputs := reconciliationInputs{
+		raw:        filepath.Join(job.Work, "export.parquet"),
+		normalized: filepath.Join(job.Work, normalizedExportName),
+		stats:      filepath.Join(job.Work, "export-dedup.json"),
 	}
+	canResume := w.ReconcileReuseExport && job.Mode == "archive" && job.State == "EXPORTED"
+	if canResume && job.ReconcileRetry != nil {
+		err = profile.measure("validate_retry_checkpoint", func() error {
+			return inputs.validate(*job.ReconcileRetry)
+		})
+		if err != nil {
+			return err
+		}
+		profile.ReusedNormalizedExport = inputs.normalizationComplete
+	}
+	normalize := func(ctx context.Context) error { return inputs.normalize(ctx, w.Duck) }
 	query := filepath.Join(job.Work, "influx.parquet")
 	extract := func(ctx context.Context) error { return w.Influx.Query(ctx, job.Day, query) }
 	if w.ReconcileOverlap {
@@ -90,11 +100,22 @@ func (w *Worker) Reconcile(ctx context.Context, job *control.Job) (err error) {
 		}
 	}
 	if err != nil {
+		if canResume && ctx.Err() == nil && errors.Is(err, errTransientInfluxQuery) {
+			queryErr := err
+			err = profile.measure("save_retry_checkpoint", func() error { return inputs.save(job) })
+			if err != nil {
+				return fmt.Errorf("checkpoint after %v: %w", queryErr, err)
+			}
+			return fmt.Errorf("%w: %w", control.ErrReconcileRetry, queryErr)
+		}
 		return err
 	}
 	err = profile.compare(comparison, "exact_comparison", func(duck DuckDB) error {
-		return duck.EqualReconciliation(ctx, normalized, query)
+		return duck.EqualReconciliation(ctx, inputs.normalized, query)
 	})
+	if err == nil {
+		job.ReconcileRetry = nil
+	}
 	return err
 }
 

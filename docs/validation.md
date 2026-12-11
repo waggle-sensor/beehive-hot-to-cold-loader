@@ -53,6 +53,14 @@ In one isolated InfluxDB 2.7.7 A/B with **10,002,046 observations** from a compl
 
 In `operation-reconcile-*.json`, `reconcile_inputs_overlap` records the elapsed time for both steps together. `parallel_wall_seconds` records the wall time for each branch, including their shared time. Use the combined elapsed time when comparing runs and check archiver and Influx memory peaks alongside latency. See the [full-day capacity guide](../testing/capacity/README.md).
 
+### Reconciliation retry checkpoints
+
+Set `HOT_TO_COLD_RECONCILE_REUSE_EXPORT=true` or pass `--reconcile-reuse-export=true` to retry transient Flux failures from `EXPORTED`. The loader records a SHA-256 checksum for the raw export in the fenced job's durable journal. It also records the checksum of normalized staging if normalization finished. This works with sequential and overlapped reconciliation. A restart resumes from the same job and fence.
+
+Eligible failures include HTTP 408, 429, 502, 503 and 504, HTTP client timeouts, and transport failures such as a reset or truncated response. The retry checks the raw checksum before sending queries. If normalized staging is missing or changed, the loader regenerates it from the verified raw export. A missing or changed raw export, permanent query errors, and exact comparison mismatches take the fresh-export path. Each retry reads all 24 hourly Flux windows and must pass the complete exact comparison before the job can advance to packing.
+
+`operation-reconcile-*.json` reports checkpoint time in `save_retry_checkpoint` and `validate_retry_checkpoint`. A successful report sets `reused_normalized_export` when the retry avoided normalizing again. The savings apply to failed attempts that have a reusable export. Successful first attempts perform the usual export and reconciliation.
+
 ### Bounded exact verification and disk guards
 
 All production `DuckDB.Equal` callers (source reconciliation, batch/build checks, remote readback and pre-deletion re-verification) now stage canonical primitive Parquet records locally. Each source is counted and canonicalized, with complete nanosecond time, name, sorted full tags, native VARIANT kind and JSON value. A hash of the full record routes rows into 16 private scratch partitions. Large partitions are refined using the next four hash bits until each comparison has at most 1,000,000 rows per side. Both directions of `EXCEPT ALL` still compare actual records and duplicate multiplicities. Matching hashes/counts alone never pass verification. If a partition still exceeds the cap after all 64 hash bits, verification fails closed with a capacity error. These scratch partitions do not change the published daily lakehouse layout.

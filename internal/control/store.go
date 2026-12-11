@@ -75,6 +75,9 @@ var ErrExportNeedsReconcile = errors.New("export must be normalized and reconcil
 // after space is freed. The day stays fenced.
 var ErrStagingCapacity = errors.New("archival staging capacity exhausted")
 
+// ErrReconcileRetry keeps the job fenced at EXPORTED after a transient query failure.
+var ErrReconcileRetry = errors.New("retry reconciliation with the staged export")
+
 // Record is one late or quarantined point. Value text matches the five kinds.
 type Record struct {
 	Time  int64             `json:"time"`
@@ -153,6 +156,12 @@ type View struct {
 	Generation    int64  `json:"generation"`     // the generation of the view
 }
 
+// ReconcileCheckpoint binds retry inputs to the fenced job's journal entry.
+type ReconcileCheckpoint struct {
+	RawSHA256        string `json:"raw_sha256"`
+	NormalizedSHA256 string `json:"normalized_sha256,omitempty"`
+}
+
 // Job is the durable archival journal. State names the step that will run next.
 type Job struct {
 	CreatedAt      string   `json:"created_at"`                // the created at of the job
@@ -169,6 +178,8 @@ type Job struct {
 	OldFiles       []string `json:"old_files"`                 // the old files of the job
 	LateIDs        []int64  `json:"late_ids"`                  // the late IDs of the job
 	Error          string   `json:"error"`                     // the error of the job
+
+	ReconcileRetry *ReconcileCheckpoint `json:"reconcile_retry,omitempty"`
 }
 
 // Store is the SQLite journal. Read deadlines persist across restarts.

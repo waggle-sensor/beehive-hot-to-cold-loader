@@ -41,6 +41,8 @@ type operationProfile struct {
 	Steps        []operationStep `json:"steps"`         // the steps of the profile
 	CPUScope     string          `json:"cpu_scope"`     // the CPU scope of the profile
 	began        time.Time       // the began time of the profile
+
+	ReusedNormalizedExport bool `json:"reused_normalized_export,omitempty"`
 }
 
 // newOperationProfile starts a report for this job state and DuckDB session.

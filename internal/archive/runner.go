@@ -25,10 +25,10 @@ type Worker interface {
 	Reconcile(context.Context, *control.Job) error        // reconciles the job
 	Build(context.Context, *control.Job) error            // builds the job
 	Commit(context.Context, *control.Job) (string, error) // commits the job
-	Verify(context.Context, *control.Job) error        // full local expected vs remote proof
-	VerifyReceipt(context.Context, *control.Job) error // parked pre-delete: remote SHA vs COMMITTED receipt
-	Delete(context.Context, *control.Job) error        // deletes the job
-	ConfirmEmpty(context.Context, *control.Job) error  // confirms the job is empty
+	Verify(context.Context, *control.Job) error           // full local expected vs remote proof
+	VerifyReceipt(context.Context, *control.Job) error    // parked pre-delete: remote SHA vs COMMITTED receipt
+	Delete(context.Context, *control.Job) error           // deletes the job
+	ConfirmEmpty(context.Context, *control.Job) error     // confirms the job is empty
 }
 
 // Runner walks a job through FENCING → COMPLETE. A failed step is saved and
@@ -101,8 +101,9 @@ func (r *Runner) Step(ctx context.Context, job *control.Job) (result error) {
 	case "EXPORTED":
 		e = r.Worker.Reconcile(ctx, job)
 		next = "RECONCILED"
-		if e != nil && !errors.Is(e, control.ErrStagingCapacity) {
+		if e != nil && !errors.Is(e, control.ErrStagingCapacity) && !errors.Is(e, control.ErrReconcileRetry) {
 			// Keep the fence, but obtain a new engine export on retry.
+			job.ReconcileRetry = nil
 			job.State = "EXPORTING"
 		}
 	case "RECONCILED":
