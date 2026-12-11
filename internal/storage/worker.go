@@ -28,10 +28,14 @@ type Worker struct {
 	Catalog                        *Catalog       // the catalog client
 	Bootstrap                      *Pelican       // the Pelican client
 	BootstrapHead, BootstrapBefore string         // the bootstrap head and before
+	LatestIndex                    bool           // publish the snapshot's Parquet day index
+	ReconcileOverlap               bool           // overlap normalization and Influx extraction
+	ReconcileReuseExport           bool           // reuse the fenced export after transient Flux failures
 }
 
 // Export writes the engine's line protocol for the job day to local Parquet.
 func (w *Worker) Export(ctx context.Context, job *control.Job) error {
+	job.ReconcileRetry = nil
 	if e := w.Influx.ValidateSource(ctx); e != nil {
 		return e
 	}
@@ -44,35 +48,85 @@ func (w *Worker) Reconcile(ctx context.Context, job *control.Job) (err error) {
 	profile := newOperationProfile(job, "reconcile", w.Duck)
 	defer func() { profile.finish(job.Work, err) }()
 	comparison := w.comparisonDuck()
-	normalized := filepath.Join(job.Work, normalizedExportName)
-	err = profile.measure("normalization", func() error {
-		stats, e := w.Duck.DeduplicateExport(ctx, filepath.Join(job.Work, "export.parquet"), normalized)
-		if e != nil {
-			return e
-		}
-		return writeJSON(filepath.Join(job.Work, "export-dedup.json"), stats)
-	})
-	if err != nil {
-		return err
+	inputs := reconciliationInputs{
+		raw:        filepath.Join(job.Work, "export.parquet"),
+		normalized: filepath.Join(job.Work, normalizedExportName),
+		stats:      filepath.Join(job.Work, "export-dedup.json"),
 	}
+	canResume := w.ReconcileReuseExport && job.Mode == "archive" && job.State == "EXPORTED"
+	if canResume && job.ReconcileRetry != nil {
+		err = profile.measure("validate_retry_checkpoint", func() error {
+			return inputs.validate(*job.ReconcileRetry)
+		})
+		if err != nil {
+			return err
+		}
+		profile.ReusedNormalizedExport = inputs.normalizationComplete
+	}
+	normalize := func(ctx context.Context) error { return inputs.normalize(ctx, w.Duck) }
 	query := filepath.Join(job.Work, "influx.parquet")
-	if err = profile.measure("influx_extraction", func() error { return w.Influx.Query(ctx, job.Day, query) }); err != nil {
+	extract := func(ctx context.Context) error { return w.Influx.Query(ctx, job.Day, query) }
+	if w.ReconcileOverlap {
+		var normalization, influxRead time.Duration
+		err = profile.measure("reconcile_inputs_overlap", func() error {
+			ctx, cancel := context.WithCancelCause(ctx)
+			defer cancel(nil)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				began := time.Now()
+				e := normalize(ctx)
+				normalization = time.Since(began)
+				if e != nil {
+					cancel(e)
+				}
+			}()
+			began := time.Now()
+			e := extract(ctx)
+			influxRead = time.Since(began)
+			if e != nil {
+				cancel(e)
+			}
+			<-done
+			return context.Cause(ctx)
+		})
+		profile.Steps[len(profile.Steps)-1].ParallelWallSeconds = map[string]float64{
+			"normalization": normalization.Seconds(), "influx_extraction": influxRead.Seconds(),
+		}
+	} else {
+		err = profile.measure("normalization", func() error { return normalize(ctx) })
+		if err == nil {
+			err = profile.measure("influx_extraction", func() error { return extract(ctx) })
+		}
+	}
+	if err != nil {
+		if canResume && ctx.Err() == nil && errors.Is(err, errTransientInfluxQuery) {
+			queryErr := err
+			err = profile.measure("save_retry_checkpoint", func() error { return inputs.save(job) })
+			if err != nil {
+				return fmt.Errorf("checkpoint after %v: %w", queryErr, err)
+			}
+			return fmt.Errorf("%w: %w", control.ErrReconcileRetry, queryErr)
+		}
 		return err
 	}
 	err = profile.compare(comparison, "exact_comparison", func(duck DuckDB) error {
-		return duck.EqualReconciliation(ctx, normalized, query)
+		return duck.EqualReconciliation(ctx, inputs.normalized, query)
 	})
+	if err == nil {
+		job.ReconcileRetry = nil
+	}
 	return err
 }
 
 // setup installs read-only HTTP secrets for the destination and, when present,
-// the bootstrap warehouse. Tokens are not written to profiles or journals.
+// the bootstrap lakehouse. Tokens are not written to profiles or journals.
 func (w *Worker) setup() (string, error) {
 	tok, e := w.Catalog.IO.token(false, 6*time.Hour+time.Minute)
 	if e != nil {
 		return "", e
 	}
-	setup := "LOAD httpfs; LOAD iceberg; CREATE SECRET archival_read (TYPE http, SCOPE " + Q(w.Catalog.Warehouse) + ", BEARER_TOKEN " + Q(tok) + w.Duck.testHTTP + ");"
+	setup := "LOAD httpfs; LOAD iceberg; CREATE SECRET archival_read (TYPE http, SCOPE " + Q(w.Catalog.Lakehouse) + ", BEARER_TOKEN " + Q(tok) + w.Duck.testHTTP + ");"
 	if w.Bootstrap != nil {
 		token, e := w.Bootstrap.token(false, 6*time.Hour+time.Minute)
 		if e != nil {
@@ -238,7 +292,7 @@ func (w *Worker) Build(ctx context.Context, job *control.Job) error {
 // adopts the snapshot already marked with this job instead of uploading again.
 func (w *Worker) Commit(ctx context.Context, job *control.Job) (string, error) {
 	// On uncertain commit, inspect the authoritative catalog before re-uploading.
-	t, e := w.Catalog.Catalog.LoadTable(ctx, ident)
+	t, e := w.Catalog.Catalog.LoadTable(ctx, w.Catalog.Identifier())
 	if e != nil {
 		return "", e
 	}
@@ -251,6 +305,80 @@ func (w *Worker) Commit(ctx context.Context, job *control.Job) (string, error) {
 		}
 	}
 	return w.Catalog.Commit(ctx, job)
+}
+
+// VerifyReceipt proves published objects still match the COMMITTED hash receipt
+// without rematerializing expected.parquet. Used after parked-ROUTED scratch
+// cleanup; straight-through DELETING keeps locals and calls Verify instead.
+func (w *Worker) VerifyReceipt(ctx context.Context, job *control.Job) (err error) {
+	profile := newOperationProfile(job, "verify_receipt", w.Duck)
+	defer func() { profile.finish(job.Work, err) }()
+	if job.Work == "" {
+		return errors.New("job work directory required")
+	}
+	var receipt struct {
+		FileSHA256 map[string]string `json:"file_sha256"`
+		Metadata   string            `json:"metadata"`
+	}
+	if err = profile.measure("load_receipt", func() error {
+		data, e := os.ReadFile(filepath.Join(job.Work, "verification-COMMITTED.json"))
+		if e != nil {
+			return e
+		}
+		if e = json.Unmarshal(data, &receipt); e != nil {
+			return e
+		}
+		if receipt.FileSHA256 == nil {
+			return errors.New("COMMITTED verification receipt missing file_sha256")
+		}
+		if job.Metadata != "" && receipt.Metadata != "" && receipt.Metadata != job.Metadata {
+			return errors.New("COMMITTED verification receipt metadata mismatch")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err = profile.measure("remote_digests", func() error {
+		if len(receipt.FileSHA256) != len(job.Files) {
+			return errors.New("COMMITTED verification receipt file set mismatch")
+		}
+		for _, remote := range job.Files {
+			want, ok := receipt.FileSHA256[remote]
+			if !ok || want == "" {
+				return fmt.Errorf("COMMITTED verification receipt missing %s", filepath.Base(remote))
+			}
+			got, e := w.Catalog.IO.DigestObject(ctx, remote)
+			if e != nil {
+				return e
+			}
+			if got != want {
+				return errors.New("remote object SHA-256 differs from receipt")
+			}
+		}
+		for remote := range receipt.FileSHA256 {
+			found := false
+			for _, name := range job.Files {
+				if name == remote {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return errors.New("COMMITTED verification receipt has unexpected file")
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	err = profile.measure("verification_journal", func() error {
+		return writeJSON(filepath.Join(job.Work, "verification-"+job.State+".json"), map[string]any{
+			"job": job.ID, "day": job.Day, "metadata": job.Metadata, "source_metadata": job.SourceMetadata,
+			"source_bucket_id": w.Influx.BucketID, "file_sha256": receipt.FileSHA256,
+			"receipt_verified": true, "full_multiset_equal": false, "hint_published": false,
+		})
+	})
+	return err
 }
 
 // Verify re-reads the remote objects and proves them against the local expected
@@ -279,6 +407,11 @@ func (w *Worker) Verify(ctx context.Context, job *control.Job) (err error) {
 		return err
 	}
 	if job.State == "COMMITTED" {
+		if w.LatestIndex {
+			if err = profile.measure("publish_latest_index", func() error { return w.publishLatestIndex(ctx, job, setup) }); err != nil {
+				return err
+			}
+		}
 		if err = profile.measure("publish_hint", func() error { return w.Catalog.PublishHint(ctx, job.Metadata) }); err != nil {
 			return err
 		}

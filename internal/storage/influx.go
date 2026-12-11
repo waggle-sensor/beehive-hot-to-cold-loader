@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"beehive-hot-to-cold-loader/internal/control"
@@ -159,6 +161,48 @@ func streamExport(reader io.Reader, enc recordEncoder, low, high int64) error {
 	}
 }
 
+type influxHTTPError int
+
+func (e influxHTTPError) Error() string { return fmt.Sprintf("Influx HTTP %d", e) }
+
+// transientInfluxQuery classifies transport and explicit retryable HTTP errors.
+// A canceled parent, a Flux error table, and CSV validation errors follow the
+// ordinary failure path.
+func transientInfluxQuery(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var status influxHTTPError
+	if errors.As(err, &status) {
+		switch int(status) {
+		case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway,
+			http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+			return true
+		}
+		return false
+	}
+	var network net.Error
+	return (errors.As(err, &network) && network.Timeout()) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED)
+}
+
+var errTransientInfluxQuery = errors.New("transient Influx query failure")
+
+// influxQueryBody classifies response read errors before they can be mixed
+// with CSV parser or local staging errors in DecodeCSV.
+type influxQueryBody struct {
+	io.Reader
+	ctx context.Context
+}
+
+func (b influxQueryBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err != nil && transientInfluxQuery(b.ctx, err) {
+		return n, fmt.Errorf("%w: %w", errTransientInfluxQuery, err)
+	}
+	return n, err
+}
+
 // request calls the Influx API with the source token. The token is not logged.
 func (i Influx) request(ctx context.Context, endpoint string, body any, accept string) (*http.Response, error) {
 	raw, e := json.Marshal(body)
@@ -183,7 +227,7 @@ func (i Influx) request(ctx context.Context, endpoint string, body any, accept s
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		res.Body.Close()
-		return nil, fmt.Errorf("Influx HTTP %d", res.StatusCode)
+		return nil, influxHTTPError(res.StatusCode)
 	}
 	return res, nil
 }
@@ -213,9 +257,13 @@ func (i Influx) Query(ctx context.Context, day, path string) error {
 		flux := fmt.Sprintf("from(bucket: %s) |> range(start: time(v: %s), stop: time(v: %s))", fluxString(i.Bucket), fluxString(start.Format(time.RFC3339Nano)), fluxString(end.Format(time.RFC3339Nano)))
 		res, e := i.request(ctx, "/api/v2/query?org="+url.QueryEscape(i.Org), map[string]any{"query": flux, "dialect": map[string]any{"annotations": []string{"datatype", "group", "default"}, "dateTimeFormat": "RFC3339Nano"}}, "application/csv")
 		if e != nil {
+			// An EOF before headers also indicates a dropped HTTP exchange.
+			if transientInfluxQuery(ctx, e) || (ctx.Err() == nil && errors.Is(e, io.EOF)) {
+				return fmt.Errorf("%w: %w", errTransientInfluxQuery, e)
+			}
 			return e
 		}
-		e = DecodeCSV(res.Body, enc, start.UnixNano(), end.UnixNano())
+		e = DecodeCSV(influxQueryBody{Reader: res.Body, ctx: ctx}, enc, start.UnixNano(), end.UnixNano())
 		res.Body.Close()
 		if e != nil {
 			return e

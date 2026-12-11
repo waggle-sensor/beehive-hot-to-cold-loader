@@ -98,7 +98,15 @@ func metricHelp(name string) string {
 		"lag_seconds":                          "Retention-adjusted cold routing frontier lag; not hot deletion lag.",
 		"routing_frontier_timestamp_seconds":   "Exclusive hot/cold routing boundary as Unix seconds.",
 		"late_oldest_age_seconds":              "Age of oldest pending late record, zero when none.",
-		"oldest_pending_job_created_timestamp_seconds": "Oldest unfinished job creation Unix timestamp, zero when none or unknown.",
+		"oldest_pending_job_created_timestamp_seconds":     "Oldest unfinished job creation Unix timestamp, zero when none or unknown.",
+		"state_directory_bytes":                            "Regular-file bytes under the state directory by kind; directories are omitted.",
+		"state_directory_objects":                          "Regular files under the state directory by kind; directories are omitted.",
+		"state_directory_last_success_timestamp_seconds":   "Last successful state-directory walk Unix timestamp; zero before first success.",
+		"state_directory_errors_total":                     "Failed state-directory inventory passes since process start.",
+		"catalog_inventory_bytes":                          "Current Iceberg snapshot published data-file bytes from catalog metadata.",
+		"catalog_inventory_objects":                        "Current Iceberg snapshot published data-file count from catalog metadata.",
+		"catalog_inventory_last_success_timestamp_seconds": "Last successful catalog inventory Unix timestamp; zero before first success.",
+		"catalog_inventory_errors_total":                   "Failed catalog inventory passes since process start.",
 	}
 	if text, ok := help[name]; ok {
 		return text

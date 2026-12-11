@@ -46,6 +46,11 @@ func (w *fakeWorker) Commit(context.Context, *control.Job) (string, error) {
 // Verify verifies a job.
 func (w *fakeWorker) Verify(context.Context, *control.Job) error { return w.call("verify") }
 
+// VerifyReceipt checks published objects against the COMMITTED hash receipt.
+func (w *fakeWorker) VerifyReceipt(context.Context, *control.Job) error {
+	return w.call("verify_receipt")
+}
+
 // Delete deletes a job.
 func (w *fakeWorker) Delete(context.Context, *control.Job) error { return w.call("delete") }
 
@@ -54,7 +59,7 @@ func (w *fakeWorker) ConfirmEmpty(context.Context, *control.Job) error { return 
 
 // setup sets up a runner for testing.
 func setup(t *testing.T) (*Runner, *control.Job, *fakeWorker) {
-	s, e := control.Open(filepath.Join(t.TempDir(), "db"), "waggle", "warehouse", "2025-03-01")
+	s, e := control.Open(filepath.Join(t.TempDir(), "db"), "waggle", "lakehouse", "2025-03-01")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -95,7 +100,7 @@ func TestNoDeleteBeforeRemoteVerificationAndReadDrain(t *testing.T) {
 	}
 	r.Store.ReleaseRead("read")
 	until(t, r, job, "COMPLETE")
-	if got := w.calls[len(w.calls)-3:]; got[0] != "verify" || got[1] != "delete" || got[2] != "empty" {
+	if got := w.calls[len(w.calls)-3:]; got[0] != "verify_receipt" || got[1] != "delete" || got[2] != "empty" {
 		t.Fatal(got)
 	}
 }
@@ -181,30 +186,90 @@ func TestDeleteDisabledAndRetryWithoutRecommit(t *testing.T) {
 	}
 }
 
-// TestStagingCleanupOnlyAfterDurableCompletion tests that the staging directory is cleaned up only after the job is completed.
-func TestStagingCleanupOnlyAfterDurableCompletion(t *testing.T) {
-	r, job, _ := setup(t)
-	until(t, r, job, "ROUTED")
+// TestParkedRoutedCleansScratchAndUsesReceiptBeforeDelete drops verify scratch
+// only while parked, then proves objects against the COMMITTED hash receipt.
+func TestParkedRoutedCleansScratchAndUsesReceiptBeforeDelete(t *testing.T) {
+	r, job, w := setup(t)
+	r.DeleteEnabled = false
+	until(t, r, job, "COMMITTED")
 	path := filepath.Join(job.Work, "export.ndjson")
-	transient := []string{path, filepath.Join(job.Work, "export-dedup.ndjson"), filepath.Join(job.Work, "export-dedup.ndjson.sort.parquet.pending")}
+	transient := []string{path, filepath.Join(job.Work, "export-dedup.ndjson"), filepath.Join(job.Work, "export-dedup.ndjson.sort.parquet.pending"), filepath.Join(job.Work, "expected.parquet")}
 	for _, p := range transient {
 		if e := os.WriteFile(p, []byte("evidence"), 0600); e != nil {
 			t.Fatal(e)
 		}
 	}
-	evidence := filepath.Join(job.Work, "verification.json")
-	os.WriteFile(evidence, []byte("{}"), 0600)
-	if _, e := os.Stat(path); e != nil {
+	evidence := filepath.Join(job.Work, "verification-COMMITTED.json")
+	if e := os.WriteFile(evidence, []byte(`{"file_sha256":{"file":"abc"}}`), 0600); e != nil {
 		t.Fatal(e)
 	}
-	until(t, r, job, "COMPLETE")
+	until(t, r, job, "ROUTED")
+	// With deletion disabled, Activate parks immediately and must clear scratch
+	// because ROUTED archive jobs are not stepped again by the scheduler.
 	for _, p := range transient {
 		if _, e := os.Stat(p); !errors.Is(e, os.ErrNotExist) {
-			t.Fatal(p, e)
+			t.Fatal("scratch retained after park at Activate", p, e)
 		}
+	}
+	if e := r.Step(context.Background(), job); !errors.Is(e, ErrWaiting) {
+		t.Fatal(e)
 	}
 	if _, e := os.Stat(evidence); e != nil {
 		t.Fatal(e)
+	}
+	for _, p := range transient {
+		if e := os.WriteFile(p, []byte("parked"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e := r.CleanupRouted(); e != nil {
+		t.Fatal(e)
+	}
+	for _, p := range transient {
+		if _, e := os.Stat(p); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("CleanupRouted left scratch", p, e)
+		}
+	}
+	r.DeleteEnabled = true
+	until(t, r, job, "COMPLETE")
+	if got := w.calls[len(w.calls)-3:]; got[0] != "verify_receipt" || got[1] != "delete" || got[2] != "empty" {
+		t.Fatal(got)
+	}
+	verify, receipt := 0, 0
+	for _, name := range w.calls {
+		switch name {
+		case "verify":
+			verify++
+		case "verify_receipt":
+			receipt++
+		}
+	}
+	if verify != 1 || receipt != 1 {
+		t.Fatal("want one COMMITTED verify and one DELETING receipt", w.calls)
+	}
+	if _, e := os.Stat(evidence); e != nil {
+		t.Fatal(e)
+	}
+}
+
+// TestStraightThroughDeleteUsesFullVerify keeps locals when ROUTED advances
+// immediately to DELETING, so receipt verification is unnecessary.
+func TestStraightThroughDeleteUsesFullVerify(t *testing.T) {
+	r, job, w := setup(t)
+	until(t, r, job, "COMMITTED")
+	for _, name := range []string{"expected.parquet", "file"} {
+		if e := os.WriteFile(filepath.Join(job.Work, name), []byte("local"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	until(t, r, job, "COMPLETE")
+	for _, name := range w.calls {
+		if name == "verify_receipt" {
+			t.Fatal("straight-through delete used receipt verify")
+		}
+	}
+	if got := w.calls[len(w.calls)-3:]; got[0] != "verify" || got[1] != "delete" || got[2] != "empty" {
+		t.Fatal(got)
 	}
 }
 

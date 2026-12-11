@@ -4,9 +4,9 @@
 
 ## Persistent state and ownership
 
-A managed prefix must have exactly one catalog and state directory; never run independent state directories against the same warehouse. Native child processes inherit the writer lock so a restart cannot race an orphaned staging writer. If the lock remains held after a crash, inspect and stop the prior child process before restarting; do not remove the lock file to bypass it.
+A managed prefix must have exactly one catalog and state directory; never run independent state directories against the same lakehouse. Native child processes inherit the writer lock so a restart cannot race an orphaned staging writer. If the lock remains held after a crash, inspect and stop the prior child process before restarting; do not remove the lock file to bypass it.
 
-State includes the control journal, SQL catalog, late inbox, quarantine and job staging. Back it up consistently while the daemon is stopped (or using SQLite backup for both databases plus their corresponding files). Do not delete a journal to retry a job. No snapshot expiry or object GC runs in this initial version. Transient local data is removed only after durable job completion; JSON journals and verification reports remain. Use `--keep-staging` to retain data for debugging; cleanup resumes on the next startup when the flag is removed. Completed-job performance profiles have a separate `--profile-retention` setting (default 30 days). Use `--profile-retention=0` for indefinite profile retention without retaining staging data; `--keep-staging` also preserves profiles. Recovery/verification evidence and legacy profiles with unknown completion times remain preserved. Monitor local and remote capacity.
+State includes the control journal, SQL catalog, late inbox, quarantine and job staging. Use the coordinated online snapshot procedure below; independent database copies are not sufficient to pair the catalog, journal and recovery files. A manual full-state copy requires the daemon and native writers to be stopped. Do not delete a journal to retry a job. No snapshot expiry or object GC runs in this initial version. Transient local verify/export scratch is removed when an archive job parks (deletion disabled or old readers) at activation—because parked `ROUTED` archive jobs are not stepped again while deletion stays off—and again on completion. A straight path into deletion keeps locals for full Verify. JSON journals and verification reports remain (including the COMMITTED hash receipt). Startup also clears scratch for already-parked `ROUTED` archive jobs. Pre-delete work then remote-hashes published objects against that receipt when locals are missing. Use `--keep-staging` to retain data for debugging; cleanup resumes on the next startup when the flag is removed. Completed-job performance profiles have a separate `--profile-retention` setting (default 30 days). Use `--profile-retention=0` for indefinite profile retention without retaining staging data; `--keep-staging` also preserves profiles. Recovery/verification evidence and legacy profiles with unknown completion times remain preserved. Monitor local and remote capacity.
 
 ## Status and monitoring
 
@@ -18,7 +18,7 @@ curl --fail -H "Authorization: Bearer $HOT_TO_COLD_ADMIN_TOKEN" \
   -d '{"bucket":"waggle"}' http://127.0.0.1:10001/v1/status
 ```
 
-Alert on archival lag, pending/old late receipts, jobs with errors, permits or read grants that do not drain, queued deletions, and local disk capacity. The SQLite `jobs.payload` retains the last stage/error; `permits` and `readers` identify blocked owners. Restrict access to this private state.
+Alert on archival lag, pending/old late receipts, jobs with errors, permits or read grants that do not drain, queued deletions, and local disk capacity. `catalog_inventory_bytes` is what the current Iceberg snapshot believes is published, not billed Pelican storage; a whole-prefix listing is normally larger by Iceberg metadata and any leftover files. Compare Pelican `…/data/` to the catalog total when auditing orphans. Inventory is observational and must not gate archival. See [metrics](metrics.md) for series and the catalog-versus-Pelican comparison. The SQLite `jobs.payload` retains the last stage/error; `permits` and `readers` identify blocked owners. Restrict access to this private state.
 
 ## Reader leases
 
@@ -54,6 +54,33 @@ This resolves that owner's grants offline under the same exclusive process lock;
 
 Late arrivals are durably accepted before broker acknowledgement. Their original nanosecond timestamps are retained. Corrections replace the affected day's files atomically; old snapshots remain readable. Late input before the configured coverage start remains queued pending an explicit coverage/backfill operation; it is not silently dropped or exposed through an unverified historical range. History before the configured start requires a separate explicit backfill; changing the durable start in place is refused.
 
+## Latest-query index
+
+With `HOT_TO_COLD_LATEST_INDEX=true`, the loader writes the index after the day's remote verification and before publishing the version hint and activating the new snapshot. The first indexed job scans the previously published cold history if its index is absent. Later jobs reuse that history and replace the job day's keys with keys from the reconciled rows. An unsuccessful upload keeps the job in `COMMITTED` for retry.
+
+Given `lakehouse/sage/observations/metadata/<stem>.metadata.json`, the index is at `lakehouse/indexes/observations/sage-<stem>.parquet`.
+
+Each ZSTD-compressed Parquet file has one row per distinct `(vsn, name, sensor, plugin)` key with observations in the covered range. Rows are sorted by that key.
+
+| Column | Parquet logical type | Example |
+| --- | --- | --- |
+| `vsn` | `STRING` | `W067` |
+| `name` | `STRING` | `env.temperature` |
+| `sensor` | `STRING` | `es642` |
+| `plugin` | `STRING` | App identifier, such as `registry.example/app:1` |
+| `days` | `LIST<DATE>` | `[2024-05-07, 2024-05-06, 2024-05-05]` |
+
+Each `days` list contains distinct UTC dates in newest-first order. Missing key values are stored as SQL `NULL`. Beehive loads the file into DuckDB and selects distinct candidate dates using the request's exact filters. An omitted filter leaves that field unrestricted. The file footer stores the snapshot binding and coverage as key-value metadata.
+
+| Footer key | Value |
+| --- | --- |
+| `sage_index_version` | Index format version, currently `1` |
+| `sage_iceberg_metadata` | Full URL of the pinned Iceberg `.metadata.json` file |
+| `sage_coverage_start` | First covered UTC date, inclusive, in `YYYY-MM-DD` format |
+| `sage_coverage_end` | End of coverage, exclusive, in `YYYY-MM-DD` format |
+
+Iceberg data readers can continue to open the table directly. Clients with object-storage access can derive the matching Parquet path from the Iceberg metadata filename. Index objects are retained alongside earlier snapshots. Any manual cleanup must keep indexes for retained snapshots and active read grants.
+
 ## Diagnose stalled work
 
 | Symptom | Check / action |
@@ -66,6 +93,10 @@ Late arrivals are durably accepted before broker acknowledgement. Their original
 | Failed `/metrics` scrape | Treat state as unknown; check the process and journal access rather than assuming zero backlog. |
 | Late receipt remains pending | Check its day is in declared coverage and that earlier work/retries are not blocking scheduling. |
 
-Every worker step has a six-hour deadline. Work is resumed from durable state; restart with the same state, warehouse, source identity, and coverage settings. Do not force a state transition or remove a database to skip a failing proof.
+Every worker step has a six-hour deadline. Work is resumed from durable state; restart with the same state, lakehouse, source identity, and coverage settings. Do not force a state transition or remove a database to skip a failing proof.
 
 The engine export and independent query must refer to the same source. A successful publication is insufficient for hot deletion: fresh remote proof, routing, reader drain, another pre-delete proof, and post-delete emptiness checks remain required. Disk reclamation by Influx compaction can lag logical deletion.
+
+## Online backup
+
+Use the [online backup and disaster recovery procedure](backup-recovery.md). Normal backups preserve API reads and lease renewals, temporarily block new write admission, and resume ingestion before off-node compression/upload.

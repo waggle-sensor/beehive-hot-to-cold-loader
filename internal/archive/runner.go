@@ -25,7 +25,8 @@ type Worker interface {
 	Reconcile(context.Context, *control.Job) error        // reconciles the job
 	Build(context.Context, *control.Job) error            // builds the job
 	Commit(context.Context, *control.Job) (string, error) // commits the job
-	Verify(context.Context, *control.Job) error           // verifies the job
+	Verify(context.Context, *control.Job) error           // full local expected vs remote proof
+	VerifyReceipt(context.Context, *control.Job) error    // parked pre-delete: remote SHA vs COMMITTED receipt
 	Delete(context.Context, *control.Job) error           // deletes the job
 	ConfirmEmpty(context.Context, *control.Job) error     // confirms the job is empty
 }
@@ -100,8 +101,9 @@ func (r *Runner) Step(ctx context.Context, job *control.Job) (result error) {
 	case "EXPORTED":
 		e = r.Worker.Reconcile(ctx, job)
 		next = "RECONCILED"
-		if e != nil && !errors.Is(e, control.ErrStagingCapacity) {
+		if e != nil && !errors.Is(e, control.ErrStagingCapacity) && !errors.Is(e, control.ErrReconcileRetry) {
 			// Keep the fence, but obtain a new engine export on retry.
+			job.ReconcileRetry = nil
 			job.State = "EXPORTING"
 		}
 	case "RECONCILED":
@@ -117,26 +119,57 @@ func (r *Runner) Step(ctx context.Context, job *control.Job) (result error) {
 		e = r.Worker.Verify(ctx, job)
 		next = "REMOTE_VERIFIED"
 	case "REMOTE_VERIFIED":
-		return r.Store.Activate(job)
+		if e = r.Store.Activate(job); e != nil {
+			return e
+		}
+		// With deletion off, the scheduler never steps ROUTED archive jobs again
+		// (Pending skips them; the deletions path is disabled). Clear scratch here
+		// so parked days do not retain export/build artifacts. Same when old
+		// readers would block DELETING: that wait also may not re-enter ROUTED.
+		if !r.DeleteEnabled {
+			return r.cleanup(job)
+		}
+		var readers int
+		readers, e = r.Store.OldReaders(job.Day)
+		if e != nil {
+			return e
+		}
+		if readers > 0 {
+			return r.cleanup(job)
+		}
+		return nil
 	case "ROUTED":
 		if job.Mode == "late" {
 			return r.finish(job)
 		}
 		if !r.DeleteEnabled {
+			// Idempotent if Activate already cleaned; covers CleanupRouted races.
+			if e = r.cleanup(job); e != nil {
+				return e
+			}
 			return ErrWaiting
 		}
 		var readers int
 		readers, e = r.Store.OldReaders(job.Day)
 		if e == nil && readers > 0 {
+			if e = r.cleanup(job); e != nil {
+				return e
+			}
 			return ErrWaiting
 		}
+		// Straight through to deletion: keep locals for full Verify.
 		next = "DELETING"
 	case "DELETING":
 		if !r.DeleteEnabled {
 			return ErrWaiting
 		}
-		// Reverify on every resumed destructive attempt, including the first.
-		e = r.Worker.Verify(ctx, job)
+		// Parked jobs cleared scratch; prove objects against the COMMITTED receipt.
+		// Straight-through still has locals and runs the full multiset Verify.
+		if usesReceiptVerify(job) {
+			e = r.Worker.VerifyReceipt(ctx, job)
+		} else {
+			e = r.Worker.Verify(ctx, job)
+		}
 		if e == nil {
 			e = r.Worker.Delete(ctx, job)
 		}
@@ -178,6 +211,26 @@ func (r *Runner) finish(job *control.Job) error {
 	return r.cleanup(job)
 }
 
+// usesReceiptVerify reports whether DELETING should hash-check against the
+// COMMITTED receipt instead of a full local Verify. Parked jobs clear scratch;
+// straight-through jobs keep expected.parquet and published file copies.
+// An empty-day publish (no data files) still uses full Verify when expected
+// remains; receipt mode applies only once that local proof input is gone.
+func usesReceiptVerify(job *control.Job) bool {
+	if job.Work == "" {
+		return true
+	}
+	if _, e := os.Stat(filepath.Join(job.Work, "expected.parquet")); e != nil {
+		return true
+	}
+	for _, remote := range job.Files {
+		if _, e := os.Stat(filepath.Join(job.Work, filepath.Base(remote))); e != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // cleanup deletes known scratch names inside the job directory. It refuses a
 // work path that is not that job's private directory.
 func (r *Runner) cleanup(job *control.Job) error {
@@ -188,7 +241,7 @@ func (r *Runner) cleanup(job *control.Job) error {
 	if filepath.Clean(job.Work) != filepath.Clean(expected) {
 		return errors.New("job staging is outside its private job directory")
 	}
-	names := []string{"export.parquet", "export-dedup.parquet", "export-dedup.parquet.sort.parquet.pending", "influx.parquet", "after-delete.parquet", "export.ndjson", "export-dedup.ndjson", "export-dedup.ndjson.sort.parquet.pending", "influx.ndjson", "expected.parquet", "batch.parquet", "late.ndjson", "after-delete.ndjson"}
+	names := []string{"export.parquet", "export-dedup.parquet", "export-dedup.parquet.sort.parquet.pending", "influx.parquet", "after-delete.parquet", "export.ndjson", "export-dedup.ndjson", "export-dedup.ndjson.sort.parquet.pending", "influx.ndjson", "expected.parquet", "batch.parquet", "late.ndjson", "after-delete.ndjson", "latest-index.parquet", "previous-latest-index.parquet"}
 	for _, remote := range job.Files {
 		base := filepath.Base(remote)
 		if strings.HasPrefix(base, job.ID+"-") && strings.HasSuffix(base, ".parquet") {
@@ -207,7 +260,17 @@ func (r *Runner) cleanup(job *control.Job) error {
 
 // CleanupCompleted also recovers a crash after the durable completion marker.
 func (r *Runner) CleanupCompleted() error {
-	rows, e := r.Store.DB.Query("SELECT payload FROM jobs WHERE state='COMPLETE'")
+	return r.cleanupJobs(`SELECT payload FROM jobs WHERE state='COMPLETE'`)
+}
+
+// CleanupRouted drops verify scratch for archive jobs parked in ROUTED (for
+// example after an upgrade that introduced clean-at-ROUTED).
+func (r *Runner) CleanupRouted() error {
+	return r.cleanupJobs(`SELECT payload FROM jobs WHERE state='ROUTED' AND mode='archive'`)
+}
+
+func (r *Runner) cleanupJobs(query string) error {
+	rows, e := r.Store.DB.Query(query)
 	if e != nil {
 		return e
 	}
